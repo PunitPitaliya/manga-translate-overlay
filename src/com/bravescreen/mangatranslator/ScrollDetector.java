@@ -122,10 +122,27 @@ public final class ScrollDetector {
         this.pendingCapture = false;
     }
 
-    /** Delays automatic retries temporarily after HTTP 429 or repeated network failures. */
+    /** Delays automatic retries temporarily after HTTP 429 or transient failures while KEEPING the page queued. */
     public void applyBackoff(long nowMs, long durationMs) {
         this.backoffUntilMs = Math.max(this.backoffUntilMs, nowMs + durationMs);
-        this.pendingCapture = false;
+        // Keep pendingCapture true so the page automatically retries once backoff expires!
+        this.pendingCapture = true;
+    }
+
+    /** Records movement observed while an API request was already running so the new page translates next. */
+    public void markMovedWhileBusy(byte[] thumb, long nowMs) {
+        if (thumb != null) {
+            this.lastPollThumb = thumb;
+        }
+        this.moving = true;
+        this.lastMoveTimeMs = nowMs;
+        this.pendingCapture = true;
+    }
+
+    /** Forces re-evaluation on next static tick (e.g., when returning from Settings). */
+    public void forcePending(long nowMs) {
+        this.lastMoveTimeMs = nowMs;
+        this.pendingCapture = true;
     }
 
     /** Resets state when toggling Auto mode ON/OFF or rotating the screen. */

@@ -68,6 +68,19 @@ public final class ScrollDetectorTest {
         check(sd.onFrame(pageA, 27000L, false, false) == ScrollDetector.Action.NONE, "recovers on normal page");
         check(sd.onFrame(null, 28000L, false, false) == ScrollDetector.Action.TRIGGER_CAPTURE, "translates after leaving protected page");
 
+        // 9) applyBackoff MUST keep pendingCapture true so page auto-retries without another scroll!
+        sd.reset();
+        check(sd.onFrame(pageA, 30000L, false, false) == ScrollDetector.Action.NONE, "init for backoff retry");
+        check(sd.onFrame(null, 31000L, false, false) == ScrollDetector.Action.TRIGGER_CAPTURE, "first attempt fires");
+        sd.applyBackoff(31000L, 6000L);
+        check(sd.onFrame(null, 34000L, false, false) == ScrollDetector.Action.NONE, "waits during backoff");
+        check(sd.onFrame(null, 37200L, false, false) == ScrollDetector.Action.TRIGGER_CAPTURE, "auto-retries page once backoff expires");
+
+        // 10) markMovedWhileBusy ensures scrolling during an in-flight call translates the new page next.
+        sd.markMovedWhileBusy(pageB, 38000L);
+        check(sd.onFrame(null, 38500L, false, false) == ScrollDetector.Action.NONE, "waits to settle after busy scroll");
+        check(sd.onFrame(null, 39100L, false, false) == ScrollDetector.Action.TRIGGER_CAPTURE, "translates new page after busy scroll");
+
         System.out.println("ScrollDetectorTest PASSED (" + passed + " assertions)");
     }
 }

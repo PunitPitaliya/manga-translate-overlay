@@ -379,7 +379,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView tip = new TextView(this);
-        tip.setText("Tip: Green 文A bubble = Auto-Scroll ON (swipe straight through bubbles to scroll Brave; tap bubble to pause/peek). Orange 文A bubble = Manual tap mode. Long-press bubble anytime for menu.");
+        tip.setText("Tip: Green 文A = Always translating (swipe through bubbles freely; caches past 20 pages for instant scroll-back; tap bubble = translate now; long-press = Pause / Menu / Stop).");
         tip.setTextColor(0xFF8C94AA);
         tip.setTextSize(12f);
         LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(

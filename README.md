@@ -2,7 +2,7 @@
 
 Ultra-light **native Android floating overlay** (`minSdk 26`, `targetSdk 34` / Android 14 compliant) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave `1.101.68`**, Mihon, Webtoon, Chrome, X, or any other Android app — **no `brave://extensions` or Brave Nightly needed**.
 
-## Direct Download (`v1.2.0`)
+## Direct Download (`v1.3.0`)
 
 - **Android 14 Floating Overlay APK:**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
@@ -11,13 +11,12 @@ Ultra-light **native Android floating overlay** (`minSdk 26`, `targetSdk 34` / A
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-## Auto-Translate While Scrolling (`v1.2.0`)
+## Always-On Smooth Auto-Translate (`v1.3.0`)
 
-- **Enabled by default** (green **`文A`** floating bubble with white indicator dot).
-- **Touch pass-through overlay:** uses `FLAG_NOT_TOUCHABLE` so you swipe, scroll, and pinch-zoom right through the translated bubbles inside Brave / Mihon / Webtoon.
-- **Scroll-settle detection:** polls a tiny 24×40 luminance grid every ~480ms (zero Bitmap allocations while idle), hides stale bubbles the instant you scroll, and only calls Vision AI after you **stop scrolling** (`0.5s` / **`0.9s`** / `1.5s`, configurable).
-- **Quota & battery protection:** enforces a `1.8s` cooldown between auto requests, pauses automatically when the screen is off or Settings is open, backs off for `12s` on HTTP `429`, and skips pure-black (`FLAG_SECURE`) protected frames without wasting API calls.
-- **One-tap control:** tap the green **`文A`** bubble to **pause** into manual mode (orange bubble — tap any translated bubble to peek original text); long-press anytime for the quick menu (**Auto-Scroll ON/OFF**, **Translate Now**, **Show Original/Translation**, **Dark/Light Bubbles**, **Clear Overlay**, **Open Settings**, **Stop Service**).
+- **Zero screen pausing:** ALL `ImageReader` polling, `Bitmap` decoding/scaling, JPEG encoding, and cache lookups run off the UI thread on a dedicated `HandlerThread("CaptureWorker")` + separate HTTP thread, using `maxImages=3` and a **single persistent overlay view** toggled via `View.GONE` / `View.VISIBLE` (no `WindowManager` add/remove jank or FAB flash).
+- **20-page instant scroll-back cache (`PageCache`):** remembers the past **20 translated pages** using exact **SHA-256** + perceptual **24×40 clean-artwork thumbnail matching** (`MAD ≤ 6.5`), so scrolling back up restores bubbles instantly with zero API call even when slightly offset.
+- **Always translating until stopped:** single-tap on the green **`文A`** bubble forces an instant scan (never accidentally pauses); scrolling during an in-flight API call cancels the stale result and translates the new page next; HTTP `429`/transient errors back off briefly (`6s`/`2.5s`) and **auto-retry** without dropping the page. Pause or stop anytime via **long-press → Pause Auto-Translate / Stop Service** or the notification **Stop** button.
+- **Touch pass-through overlay:** uses `FLAG_NOT_TOUCHABLE` so you swipe, scroll, and pinch-zoom right through translated bubbles inside Brave / Mihon / Webtoon.
 
 ## Supported Manga & Comic Source Languages (12)
 
