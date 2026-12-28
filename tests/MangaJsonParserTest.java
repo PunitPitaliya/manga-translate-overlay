@@ -71,7 +71,19 @@ public final class MangaJsonParserTest {
         check("zh-TW".equals(blocks.get(3).lang) && "Welcome!".equals(blocks.get(3).text), "zh-TW check failed");
         check("fr".equals(blocks.get(4).lang), "fr check failed");
 
-        // 5) Empty / malformed responses safely return empty list.
+        // 5) Shape parsing, swapped-corner guard, and IoU duplicate suppression.
+        String dupJson = "{\"blocks\":["
+                + "{\"box_2d\":[300, 400, 100, 150], \"orig\":\"test\", \"text\":\"Short\", \"lang\":\"ja\", \"shape\":\"box\"},"
+                + "{\"box_2d\":[105, 152, 295, 398], \"orig\":\"test\", \"text\":\"Longer better translation\", \"lang\":\"ja\", \"shape\":\"box\"},"
+                + "{\"box_2d\":[500, 100, 620, 450], \"orig\":\"ドーン\", \"text\":\"BOOM\", \"lang\":\"ja\", \"shape\":\"sfx\"}"
+                + "]}";
+        List<MangaBlock> deduped = MangaJsonParser.parseBlocks(dupJson);
+        check(deduped.size() == 2, "IoU > 0.72 duplicate should merge, got " + deduped.size());
+        check("Longer better translation".equals(deduped.get(0).text), "merge should keep longer text");
+        check("box".equals(deduped.get(0).shape) && deduped.get(0).yMin < deduped.get(0).yMax, "box shape & ordered coords");
+        check("sfx".equals(deduped.get(1).shape), "sfx shape parsed");
+
+        // 6) Empty / malformed responses safely return empty list.
         check(MangaJsonParser.parseBlocks("").isEmpty(), "empty string should return empty list");
         check(MangaJsonParser.parseBlocks("no json here").isEmpty(), "prose should return empty list");
         check(MangaJsonParser.parseBlocks("{\"blocks\":[]}").isEmpty(), "empty blocks array");

@@ -15,18 +15,21 @@ echo "==> 1. Cleaning build directories"
 rm -rf "$BUILD" "$DIST"
 mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/test-classes" "$BUILD/dex" "$BUILD/res_compiled" "$DIST"
 
-echo "==> 2. Running pure-JVM unit tests (MangaJsonParserTest + ScrollDetectorTest + PageCacheTest)"
+echo "==> 2. Running pure-JVM unit tests (MangaJsonParserTest + ScrollDetectorTest + PageCacheTest + ColorSamplerTest)"
 javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaBlock.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaJsonParser.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/ScrollDetector.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/PageCache.java" \
+  "$ROOT/src/com/bravescreen/mangatranslator/ColorSampler.java" \
   "$ROOT/tests/MangaJsonParserTest.java" \
   "$ROOT/tests/ScrollDetectorTest.java" \
-  "$ROOT/tests/PageCacheTest.java"
+  "$ROOT/tests/PageCacheTest.java" \
+  "$ROOT/tests/ColorSamplerTest.java"
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.MangaJsonParserTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ScrollDetectorTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.PageCacheTest
+java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ColorSamplerTest
 
 echo "==> 3. Generating launcher PNG mipmaps (mdpi..xxxhdpi)"
 node -e '

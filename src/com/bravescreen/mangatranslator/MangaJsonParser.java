@@ -49,12 +49,14 @@ public final class MangaJsonParser {
                 + "- Keep phrasing concise enough to fit comfortably inside the speech bubble, reading vertical text right-to-left top-to-bottom and horizontal text left-to-right top-to-bottom.\n"
                 + "- If a single sentence splits across two connected bubbles, translate it as one natural flowing sentence split naturally across those boxes.\n"
                 + "Return ONLY valid JSON with this exact schema:\n"
-                + "{\"blocks\":[{\"box_2d\":[ymin,xmin,ymax,xmax],\"orig\":\"source\",\"text\":\"translation\",\"lang\":\"ja|ko|zh-CN|zh-TW|fr|es|it|pt|th|id|vi|ru\"}]}\n"
-                + "Schema rules:\n"
-                + "- box_2d values must be integers from 0 to 1000 normalized to the full image.\n"
-                + "- Tightly wrap each speech bubble so the translated box fits inside cleanly.\n"
+                + "{\"blocks\":[{\"box_2d\":[ymin,xmin,ymax,xmax],\"orig\":\"source\",\"text\":\"translation\",\"lang\":\"ja|ko|zh-CN|zh-TW|fr|es|it|pt|th|id|vi|ru\",\"shape\":\"bubble|box|sfx\"}]}\n"
+                + "Bounding box precision rules (CRITICAL):\n"
+                + "- box_2d MUST be [top, left, bottom, right] integers from 0 to 1000 normalized to the full image (ymin, xmin, ymax, xmax — NEVER swap x and y).\n"
+                + "- Cover ALL raw text characters in that bubble/box (including punctuation like !?, ..., small kana, accents, and any furigana next to/above the glyphs) so NO original characters stick out around the translated box.\n"
+                + "- Keep the box tight inside the speech bubble's inner border — do NOT include the bubble tail or surrounding artwork.\n"
+                + "- Set shape=\"bubble\" for oval/round speech bubbles, \"box\" for rectangular narration/caption boxes, and \"sfx\" for floating signs/sound effects.\n"
                 + "- Use lang=\"zh-CN\" for Simplified Chinese and lang=\"zh-TW\" for Traditional Chinese.\n"
-                + "- No duplicate bubbles. Return {\"blocks\":[]} if there is no matching comic text.";
+                + "- No duplicate or overlapping boxes for the same speech bubble. Return {\"blocks\":[]} if there is no matching comic text.";
     }
 
     private static String describeSourceLang(String code) {
@@ -94,9 +96,35 @@ public final class MangaJsonParser {
         return lower;
     }
 
+    private static String normalizeShape(String raw) {
+        if (raw == null) return "bubble";
+        String s = raw.trim().toLowerCase();
+        if (s.equals("box") || s.equals("rect") || s.equals("rectangle") || s.equals("narration") || s.equals("caption")) {
+            return "box";
+        }
+        if (s.equals("sfx") || s.equals("sign") || s.equals("floating")) {
+            return "sfx";
+        }
+        return "bubble";
+    }
+
+    /** Intersection-over-Union between two normalized boxes [0..1000]. */
+    public static double computeIoU(MangaBlock a, MangaBlock b) {
+        int ix1 = Math.max(a.xMin, b.xMin);
+        int iy1 = Math.max(a.yMin, b.yMin);
+        int ix2 = Math.min(a.xMax, b.xMax);
+        int iy2 = Math.min(a.yMax, b.yMax);
+        if (ix2 <= ix1 || iy2 <= iy1) return 0.0;
+        double inter = (double) (ix2 - ix1) * (iy2 - iy1);
+        double areaA = (double) (a.xMax - a.xMin) * (a.yMax - a.yMin);
+        double areaB = (double) (b.xMax - b.xMin) * (b.yMax - b.yMin);
+        double union = areaA + areaB - inter;
+        return union > 0 ? inter / union : 0.0;
+    }
+
     /**
      * Parses Vision AI JSON output tolerating markdown code fences or leading/trailing prose.
-     * Uses a minimal self-contained JSON parser so unit tests require zero org.json JAR.
+     * Drops degenerate boxes and deduplicates near-identical overlapping boxes (IoU > 0.72).
      */
     public static List<MangaBlock> parseBlocks(String raw) {
         List<MangaBlock> out = new ArrayList<>();
@@ -136,16 +164,37 @@ public final class MangaJsonParser {
             List<?> coords = (List<?>) boxObj;
             if (coords.size() != 4) continue;
 
-            int yMin = clampCoord(asDouble(coords.get(0)));
-            int xMin = clampCoord(asDouble(coords.get(1)));
-            int yMax = clampCoord(asDouble(coords.get(2)));
-            int xMax = clampCoord(asDouble(coords.get(3)));
+            int y0 = clampCoord(asDouble(coords.get(0)));
+            int x0 = clampCoord(asDouble(coords.get(1)));
+            int y1 = clampCoord(asDouble(coords.get(2)));
+            int x1 = clampCoord(asDouble(coords.get(3)));
+            int yMin = Math.min(y0, y1);
+            int yMax = Math.max(y0, y1);
+            int xMin = Math.min(x0, x1);
+            int xMax = Math.max(x0, x1);
             if (yMax <= yMin + 4 || xMax <= xMin + 4) continue;
 
             String orig = asString(m.get("orig")).trim();
             String lang = normalizeLangCode(asString(m.get("lang")));
+            String shape = normalizeShape(asString(m.get("shape")));
 
-            out.add(new MangaBlock(yMin, xMin, yMax, xMax, orig, text, lang));
+            MangaBlock candidate = new MangaBlock(yMin, xMin, yMax, xMax, orig, text, lang, shape, 0, 0);
+
+            // Deduplicate overlapping boxes produced for the same speech bubble (keep the more complete text).
+            boolean merged = false;
+            for (int k = 0; k < out.size(); k++) {
+                MangaBlock existing = out.get(k);
+                if (computeIoU(existing, candidate) > 0.72) {
+                    if (candidate.text.length() > existing.text.length()) {
+                        out.set(k, candidate);
+                    }
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) {
+                out.add(candidate);
+            }
         }
         return out;
     }

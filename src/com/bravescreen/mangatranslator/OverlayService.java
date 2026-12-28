@@ -40,17 +40,19 @@ import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Android 14 (API 34) non-blocking foreground service:
- * - ALL ImageReader polling, Bitmap decoding, scaling, JPEG encoding, and caching run off the UI thread
- *   on a dedicated HandlerThread("CaptureWorker") -> ZERO screen pausing or scroll jank!
- * - Uses ONE persistent BubbleOverlayView toggled via View.GONE/VISIBLE (zero WindowManager thrashing)
+ * - ALL ImageReader polling, Bitmap decoding, scaling, JPEG encoding, color sampling, and caching run
+ *   off the UI thread on a dedicated HandlerThread("CaptureWorker") -> ZERO screen pausing or scroll jank!
+ * - Uses ONE persistent full-bleed BubbleOverlayView (cutout=ALWAYS, fitInsets=0) toggled via GONE/VISIBLE
  * - No FAB hide/flash pause in Auto-Scroll mode -> silky continuous reading
- * - 20-page two-tier PageCache (exact SHA-256 + 24x40 clean-artwork thumbnail match for instant scroll-back)
+ * - 20-page two-tier PageCache (exact SHA-256 + 24x40 vertical-shift-tolerant thumbnail match for instant scroll-back)
  * - Always translating until explicitly paused/stopped (retries automatically after 429/transient errors,
  *   never drops movement while an API request is in flight)
  */
@@ -107,7 +109,10 @@ public final class OverlayService extends Service {
 
     // Accessed only on captureHandler
     private byte[] lastCleanThumb = null;
+    private byte[] prevPollThumb = null;
+    private byte[] lastCleanScaledThumb = null;
     private Bitmap lastCleanScaled = null;
+    private boolean awaitingCacheCheck = false;
 
     private final Runnable pollRunnable = new Runnable() {
         @Override
@@ -117,6 +122,7 @@ public final class OverlayService extends Service {
 
             if (MainActivity.isVisible || (powerManager != null && !powerManager.isInteractive())) {
                 // Re-queue current view once user returns from Settings or unlocks screen.
+                awaitingCacheCheck = true;
                 scrollDetector.forcePending(SystemClock.elapsedRealtime());
                 scheduleNextPoll(900L);
                 return;
@@ -129,16 +135,29 @@ public final class OverlayService extends Service {
             long now = SystemClock.elapsedRealtime();
             boolean isOverlayShowing = overlayVisible;
             boolean isBusy = capturing;
+            double moveThresh = Math.max(4.0, prefs.getScrollSensitivity() * 0.45);
 
-            // Fast 960-byte luminance sample only (NO Bitmap allocation during scrolling!).
-            byte[] thumb = sampleThumbFromLatestImage();
+            // Fast 960-byte luminance sample only; caches one scaled Bitmap only when settled & overlay hidden
+            // so dead-static screens never return null from acquireLatestImage() on capture.
+            boolean allowStaticBitmapCache = !isOverlayShowing && !isBusy;
+            byte[] thumb = sampleThumbFromLatestImage(allowStaticBitmapCache, moveThresh);
+
+            double deltaFromPrev = (thumb != null && prevPollThumb != null)
+                    ? ScrollDetector.meanAbsDiff(thumb, prevPollThumb)
+                    : 0.0;
+            boolean movedSignificantly = thumb != null && prevPollThumb != null && deltaFromPrev >= moveThresh;
+            if (thumb != null && !ScrollDetector.isAllBlack(thumb)) {
+                prevPollThumb = thumb;
+            }
 
             // If user scrolled while an API request is in flight: cancel stale response & hide old bubbles immediately!
             if (isBusy) {
                 if (thumb != null && lastCleanThumb != null
-                        && ScrollDetector.meanAbsDiff(thumb, lastCleanThumb) >= Math.max(4.0, prefs.getScrollSensitivity() * 0.45)) {
+                        && ScrollDetector.meanAbsDiff(thumb, lastCleanThumb) >= moveThresh) {
                     captureGen.incrementAndGet();
                     capturing = false;
+                    awaitingCacheCheck = true;
+                    recycleCleanFrame();
                     scrollDetector.markMovedWhileBusy(thumb, now);
                     lastCleanThumb = thumb;
                     mainHandler.post(() -> {
@@ -150,17 +169,57 @@ public final class OverlayService extends Service {
                 return;
             }
 
+            if (movedSignificantly) {
+                awaitingCacheCheck = true;
+                if (deltaFromPrev >= moveThresh * 2.0) {
+                    recycleCleanFrame();
+                }
+            }
+
+            // Fast scroll-back path: when user stops/settles on one of the last 20 cached pages,
+            // restore translated bubbles immediately without waiting out the full settle delay or calling the API.
+            byte[] candidateThumb = thumb != null ? thumb : lastCleanThumb;
+            boolean steadyOrStatic = (thumb == null)
+                    || (deltaFromPrev < moveThresh * 1.5);
+            if (!isOverlayShowing && awaitingCacheCheck && steadyOrStatic
+                    && candidateThumb != null && !ScrollDetector.isAllBlack(candidateThumb)) {
+                String scopeKey = currentScopeKey();
+                PageCache.Match<VisionClient.Result> instantHit =
+                        pageCache.findByThumbShift(scopeKey, candidateThumb, PageCache.DEFAULT_SCROLLBACK_MAD);
+                if (instantHit != null) {
+                    awaitingCacheCheck = false;
+                    recycleCleanFrame();
+                    final int gen = captureGen.incrementAndGet();
+                    final VisionClient.Result displayRes = shiftResult(instantHit.value, instantHit.yShiftNormalized());
+                    final byte[] refThumb = candidateThumb;
+                    final String meta = "Instant cache • " + displayRes.blocks.size() + " bubbles";
+                    scrollDetector.markTranslatedReference(refThumb);
+                    if (!displayRes.blocks.isEmpty()) {
+                        mainHandler.post(() -> {
+                            if (gen != captureGen.get()) return;
+                            showOverlayResults(displayRes, meta, refThumb, true);
+                        });
+                    }
+                    scheduleNextPoll(POLL_INTERVAL_MS);
+                    return;
+                }
+            }
+
             ScrollDetector.Action action = scrollDetector.onFrame(thumb, now, isOverlayShowing, false);
 
             switch (action) {
                 case HIDE_OVERLAY:
+                    awaitingCacheCheck = true;
                     mainHandler.post(OverlayService.this::hideOverlayFast);
                     break;
                 case TRIGGER_CAPTURE:
+                    awaitingCacheCheck = false;
                     byte[] triggerThumb = thumb != null ? thumb : lastCleanThumb;
                     startAutoCaptureOnWorker(triggerThumb);
                     break;
                 case SKIP_BLACK_FRAME:
+                    awaitingCacheCheck = false;
+                    recycleCleanFrame();
                     mainHandler.post(() -> {
                         hideOverlayFast();
                         Toast.makeText(OverlayService.this,
@@ -182,8 +241,9 @@ public final class OverlayService extends Service {
         public void run() {
             awaitingPostOverlayRef = false;
             if (!running || !autoScrollActive || !overlayVisible) return;
-            byte[] ref = sampleThumbFromLatestImage();
+            byte[] ref = sampleThumbFromLatestImage(false, 0.0);
             if (ref != null) {
+                prevPollThumb = ref;
                 scrollDetector.markTranslatedReference(ref);
             }
         }
@@ -295,13 +355,19 @@ public final class OverlayService extends Service {
             captureHandler.removeCallbacks(capturePostOverlayRefRunnable);
         }
         awaitingPostOverlayRef = false;
+        awaitingCacheCheck = false;
+        prevPollThumb = null;
         recycleCleanFrame();
     }
 
     private void setAutoScrollActive(boolean enabled, boolean announce) {
         autoScrollActive = enabled;
         prefs.setAutoScrollEnabled(enabled);
-        captureHandler.post(() -> scrollDetector.reset());
+        captureHandler.post(() -> {
+            prevPollThumb = null;
+            awaitingCacheCheck = enabled;
+            scrollDetector.reset();
+        });
         updateOverlayTouchability();
         updateFabVisual();
         updateNotification();
@@ -383,8 +449,15 @@ public final class OverlayService extends Service {
             hideOverlayFast();
             captureHandler.post(() -> {
                 recycleCleanFrame();
+                prevPollThumb = null;
+                awaitingCacheCheck = true;
                 scrollDetector.reset();
                 setupVirtualDisplay();
+                final int cw = screenW;
+                final int ch = screenH;
+                mainHandler.post(() -> {
+                    if (overlayView != null) overlayView.setCaptureBounds(cw, ch);
+                });
             });
             positionFab();
         }
@@ -403,6 +476,7 @@ public final class OverlayService extends Service {
                     prefs.setDarkBubbles(!prefs.isDarkBubbles());
                 }
             });
+            overlayView.setCaptureBounds(screenW, screenH);
             overlayView.setPassThrough(autoScrollActive);
             overlayView.setVisibility(View.GONE);
 
@@ -420,6 +494,12 @@ public final class OverlayService extends Service {
                     PixelFormat.TRANSLUCENT
             );
             overlayParams.gravity = Gravity.TOP | Gravity.START;
+            if (Build.VERSION.SDK_INT >= 30) {
+                overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+                overlayParams.setFitInsetsTypes(0);
+            } else if (Build.VERSION.SDK_INT >= 28) {
+                overlayParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
             wm.addView(overlayView, overlayParams);
         }
 
@@ -605,15 +685,18 @@ public final class OverlayService extends Service {
         final int gen = captureGen.incrementAndGet();
         final String scopeKey = currentScopeKey();
 
-        // 1) L2 instant perceptual scroll-back check BEFORE decoding any Bitmap!
+        // 1) L2 instant perceptual scroll-back check (with vertical shift tolerance) BEFORE decoding any Bitmap!
         if (settledThumb != null) {
-            VisionClient.Result thumbHit = pageCache.getByThumb(scopeKey, settledThumb, PageCache.DEFAULT_SCROLLBACK_MAD);
+            PageCache.Match<VisionClient.Result> thumbHit =
+                    pageCache.findByThumbShift(scopeKey, settledThumb, PageCache.DEFAULT_SCROLLBACK_MAD);
             if (thumbHit != null) {
                 capturing = false;
+                recycleCleanFrame();
+                final VisionClient.Result displayRes = shiftResult(thumbHit.value, thumbHit.yShiftNormalized());
                 final byte[] refThumb = settledThumb;
                 mainHandler.post(() -> {
                     if (gen != captureGen.get()) return;
-                    showOverlayResults(thumbHit, "Instant cache • " + thumbHit.blocks.size() + " bubbles", refThumb, true);
+                    showOverlayResults(displayRes, "Instant cache • " + displayRes.blocks.size() + " bubbles", refThumb, true);
                 });
                 return;
             }
@@ -638,7 +721,7 @@ public final class OverlayService extends Service {
         if (fabView != null) fabView.setVisibility(View.INVISIBLE);
 
         captureHandler.postDelayed(() -> {
-            byte[] thumb = sampleThumbFromLatestImage();
+            byte[] thumb = sampleThumbFromLatestImage(false, 0.0);
             captureAndDispatch(gen, scopeKey, false, thumb);
         }, 120L);
     }
@@ -663,6 +746,7 @@ public final class OverlayService extends Service {
         if (shot == null && fromAutoScroll && lastCleanScaled != null && !lastCleanScaled.isRecycled()) {
             shot = lastCleanScaled;
             lastCleanScaled = null;
+            lastCleanScaledThumb = null;
         } else {
             recycleCleanFrame();
         }
@@ -687,17 +771,19 @@ public final class OverlayService extends Service {
             return;
         }
 
-        // Check thumbnail cache again if cleanThumb was freshly sampled.
+        // Check shifted thumbnail cache again if cleanThumb was freshly sampled.
         final byte[] thumbForCache = cleanThumb != null ? cleanThumb : lastCleanThumb;
         if (thumbForCache != null) {
-            VisionClient.Result thumbHit = pageCache.getByThumb(scopeKey, thumbForCache, PageCache.DEFAULT_SCROLLBACK_MAD);
+            PageCache.Match<VisionClient.Result> thumbHit =
+                    pageCache.findByThumbShift(scopeKey, thumbForCache, PageCache.DEFAULT_SCROLLBACK_MAD);
             if (thumbHit != null) {
                 shot.recycle();
                 capturing = false;
+                final VisionClient.Result displayRes = shiftResult(thumbHit.value, thumbHit.yShiftNormalized());
                 mainHandler.post(() -> {
                     if (gen != captureGen.get()) return;
                     if (fabView != null) fabView.setBusy(false);
-                    showOverlayResults(thumbHit, "Instant cache • " + thumbHit.blocks.size() + " bubbles", thumbForCache, fromAutoScroll);
+                    showOverlayResults(displayRes, "Instant cache • " + displayRes.blocks.size() + " bubbles", thumbForCache, fromAutoScroll);
                 });
                 return;
             }
@@ -713,9 +799,10 @@ public final class OverlayService extends Service {
 
     /**
      * Ultra-fast 960-byte luminance sample from ImageReader on CaptureWorker thread.
-     * ZERO Bitmap allocation. Also updates lastCleanThumb when overlay is hidden.
+     * Optionally caches one downscaled Bitmap ONLY when steady & overlay hidden so dead-static
+     * screens still have a frame when capture fires.
      */
-    private byte[] sampleThumbFromLatestImage() {
+    private byte[] sampleThumbFromLatestImage(boolean allowStaticBitmapCache, double moveThresh) {
         if (imageReader == null) return null;
         Image img = null;
         try {
@@ -724,6 +811,7 @@ public final class OverlayService extends Service {
 
             Image.Plane plane = img.getPlanes()[0];
             ByteBuffer buf = plane.getBuffer();
+            buf.rewind();
             int pixelStride = plane.getPixelStride();
             int rowStride = plane.getRowStride();
             int imgW = img.getWidth();
@@ -751,6 +839,22 @@ public final class OverlayService extends Service {
 
             if (!overlayVisible && !ScrollDetector.isAllBlack(thumb)) {
                 lastCleanThumb = thumb;
+                if (allowStaticBitmapCache) {
+                    boolean isSteady = prevPollThumb == null
+                            || ScrollDetector.meanAbsDiff(thumb, prevPollThumb) < moveThresh * 1.8;
+                    boolean needsRefresh = lastCleanScaled == null
+                            || lastCleanScaled.isRecycled()
+                            || lastCleanScaledThumb == null
+                            || ScrollDetector.meanAbsDiff(thumb, lastCleanScaledThumb) >= 0.8;
+                    if (isSteady && needsRefresh) {
+                        Bitmap scaled = extractScaledBitmapFromImage(buf, pixelStride, rowStride, imgW, imgH);
+                        if (scaled != null) {
+                            recycleCleanFrame();
+                            lastCleanScaled = scaled;
+                            lastCleanScaledThumb = thumb;
+                        }
+                    }
+                }
             }
             return thumb;
         } catch (Throwable t) {
@@ -782,7 +886,6 @@ public final class OverlayService extends Service {
             int rowStride = plane.getRowStride();
             int imgW = img.getWidth();
             int imgH = img.getHeight();
-            int rowPaddingBytes = Math.max(0, rowStride - pixelStride * imgW);
 
             // Sample clean thumbnail directly from this exact frame before pixel copy.
             byte[] frameThumb = new byte[ScrollDetector.THUMB_SIZE];
@@ -807,34 +910,7 @@ public final class OverlayService extends Service {
             if (!ScrollDetector.isAllBlack(frameThumb)) {
                 lastCleanThumb = frameThumb;
             }
-            buf.rewind();
-
-            Bitmap padded = Bitmap.createBitmap(
-                    imgW + rowPaddingBytes / pixelStride,
-                    imgH,
-                    Bitmap.Config.ARGB_8888
-            );
-            padded.copyPixelsFromBuffer(buf);
-
-            Bitmap cropped;
-            if (padded.getWidth() != imgW || padded.getHeight() != imgH) {
-                cropped = Bitmap.createBitmap(padded, 0, 0, imgW, imgH);
-                padded.recycle();
-            } else {
-                cropped = padded;
-            }
-
-            int maxDim = prefs.getMaxDim();
-            int longest = Math.max(cropped.getWidth(), cropped.getHeight());
-            if (longest > maxDim) {
-                float scale = maxDim / (float) longest;
-                int tw = Math.max(1, Math.round(cropped.getWidth() * scale));
-                int th = Math.max(1, Math.round(cropped.getHeight() * scale));
-                Bitmap scaled = Bitmap.createScaledBitmap(cropped, tw, th, true);
-                if (scaled != cropped) cropped.recycle();
-                return scaled;
-            }
-            return cropped;
+            return extractScaledBitmapFromImage(buf, pixelStride, rowStride, imgW, imgH);
         } catch (Throwable t) {
             return null;
         } finally {
@@ -842,19 +918,50 @@ public final class OverlayService extends Service {
         }
     }
 
+    private Bitmap extractScaledBitmapFromImage(ByteBuffer buf, int pixelStride, int rowStride, int imgW, int imgH) {
+        buf.rewind();
+        int rowPaddingBytes = Math.max(0, rowStride - pixelStride * imgW);
+        Bitmap padded = Bitmap.createBitmap(
+                imgW + rowPaddingBytes / pixelStride,
+                imgH,
+                Bitmap.Config.ARGB_8888
+        );
+        padded.copyPixelsFromBuffer(buf);
+
+        Bitmap cropped;
+        if (padded.getWidth() != imgW || padded.getHeight() != imgH) {
+            cropped = Bitmap.createBitmap(padded, 0, 0, imgW, imgH);
+            padded.recycle();
+        } else {
+            cropped = padded;
+        }
+
+        int maxDim = prefs.getMaxDim();
+        int longest = Math.max(cropped.getWidth(), cropped.getHeight());
+        if (longest > maxDim) {
+            float scale = maxDim / (float) longest;
+            int tw = Math.max(1, Math.round(cropped.getWidth() * scale));
+            int th = Math.max(1, Math.round(cropped.getHeight() * scale));
+            Bitmap scaled = Bitmap.createScaledBitmap(cropped, tw, th, true);
+            if (scaled != cropped) cropped.recycle();
+            return scaled;
+        }
+        return cropped;
+    }
+
     private void recycleCleanFrame() {
         if (lastCleanScaled != null) {
             if (!lastCleanScaled.isRecycled()) lastCleanScaled.recycle();
             lastCleanScaled = null;
         }
+        lastCleanScaledThumb = null;
     }
 
     private void processBitmapOffUi(Bitmap bmp, int gen, String scopeKey, boolean fromAutoScroll, byte[] cleanThumb) {
         try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream(192 * 1024);
-            bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
+            ByteArrayOutputStream baos = new ByteArrayOutputStream(256 * 1024);
+            bmp.compress(Bitmap.CompressFormat.JPEG, 88, baos);
             byte[] jpegBytes = baos.toByteArray();
-            bmp.recycle();
 
             if (gen != captureGen.get()) return;
 
@@ -865,21 +972,27 @@ public final class OverlayService extends Service {
                     if (gen != captureGen.get()) return;
                     capturing = false;
                     if (fabView != null) fabView.setBusy(false);
-                    showOverlayResults(exactHit, "Cached • " + exactHit.blocks.size() + " bubbles", cleanThumb, fromAutoScroll);
+                    showOverlayResults(exactHit, "Instant cache • " + exactHit.blocks.size() + " bubbles", cleanThumb, fromAutoScroll);
                 });
                 return;
             }
 
             VisionClient.Result res = VisionClient.translateImage(jpegBytes, prefs);
-            pageCache.put(scopeKey, hashKey, cleanThumb, res);
+            if (gen != captureGen.get()) return;
+
+            List<MangaBlock> coloredBlocks = sampleColorsForBlocks(bmp, res.blocks);
+            VisionClient.Result coloredRes = new VisionClient.Result(
+                    coloredBlocks, res.latencyMs, res.payloadKb, res.model
+            );
+            pageCache.put(scopeKey, hashKey, cleanThumb, coloredRes);
 
             mainHandler.post(() -> {
                 if (gen != captureGen.get()) return;
                 capturing = false;
                 if (fabView != null) fabView.setBusy(false);
-                String meta = res.blocks.size() + " bubbles • " + pageCache.size() + "/20 cached • "
-                        + String.format(java.util.Locale.US, "%.1fs", res.latencyMs / 1000f);
-                showOverlayResults(res, meta, cleanThumb, fromAutoScroll);
+                String meta = coloredRes.blocks.size() + " bubbles • " + pageCache.size() + "/20 cached • "
+                        + String.format(java.util.Locale.US, "%.1fs", coloredRes.latencyMs / 1000f);
+                showOverlayResults(coloredRes, meta, cleanThumb, fromAutoScroll);
             });
         } catch (Throwable t) {
             final String msg = t.getMessage() != null ? t.getMessage() : "Translation failed.";
@@ -899,7 +1012,40 @@ public final class OverlayService extends Service {
                     showOverlayError(msg);
                 }
             });
+        } finally {
+            if (bmp != null && !bmp.isRecycled()) {
+                bmp.recycle();
+            }
         }
+    }
+
+    private static List<MangaBlock> sampleColorsForBlocks(final Bitmap bmp, List<MangaBlock> blocks) {
+        if (blocks == null || blocks.isEmpty() || bmp == null || bmp.isRecycled()) {
+            return blocks != null ? blocks : new ArrayList<>();
+        }
+        ColorSampler.PixelSource src = new ColorSampler.PixelSource() {
+            @Override public int getWidth() { return bmp.getWidth(); }
+            @Override public int getHeight() { return bmp.getHeight(); }
+            @Override public int getPixel(int x, int y) { return bmp.getPixel(x, y); }
+        };
+        List<MangaBlock> out = new ArrayList<>(blocks.size());
+        for (MangaBlock b : blocks) {
+            int[] colors = ColorSampler.sampleBubbleColors(src, b);
+            out.add(b.withColors(colors[0], colors[1]));
+        }
+        return out;
+    }
+
+    private static VisionClient.Result shiftResult(VisionClient.Result res, int yShift) {
+        if (res == null || yShift == 0 || res.blocks.isEmpty()) return res;
+        List<MangaBlock> shifted = new ArrayList<>(res.blocks.size());
+        for (MangaBlock b : res.blocks) {
+            int ny0 = Math.max(0, Math.min(1000, b.yMin + yShift));
+            int ny1 = Math.max(0, Math.min(1000, b.yMax + yShift));
+            if (ny1 - ny0 < 12) continue;
+            shifted.add(new MangaBlock(ny0, b.xMin, ny1, b.xMax, b.orig, b.text, b.lang, b.shape, b.bgColor, b.textColor));
+        }
+        return new VisionClient.Result(shifted, 0L, res.payloadKb, res.model);
     }
 
     private void updateOverlayTouchability() {
@@ -925,6 +1071,7 @@ public final class OverlayService extends Service {
             hideOverlayFast();
             return;
         }
+        overlayView.setCaptureBounds(screenW, screenH);
         overlayView.setPassThrough(autoScrollActive);
         overlayView.setResults(res.blocks, meta, prefs.isDarkBubbles());
         overlayView.setVisibility(View.VISIBLE);

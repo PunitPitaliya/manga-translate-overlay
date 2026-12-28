@@ -2,7 +2,7 @@
 
 Ultra-light **native Android floating overlay** (`minSdk 26`, `targetSdk 34` / Android 14 compliant) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave `1.101.68`**, Mihon, Webtoon, Chrome, X, or any other Android app — **no `brave://extensions` or Brave Nightly needed**.
 
-## Direct Download (`v1.3.0`)
+## Direct Download (`v1.4.0`)
 
 - **Android 14 Floating Overlay APK:**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
@@ -11,12 +11,13 @@ Ultra-light **native Android floating overlay** (`minSdk 26`, `targetSdk 34` / A
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-## Always-On Smooth Auto-Translate (`v1.3.0`)
+## Precise Bubble Placement & Instant Scroll-Back (`v1.4.0`)
 
-- **Zero screen pausing:** ALL `ImageReader` polling, `Bitmap` decoding/scaling, JPEG encoding, and cache lookups run off the UI thread on a dedicated `HandlerThread("CaptureWorker")` + separate HTTP thread, using `maxImages=3` and a **single persistent overlay view** toggled via `View.GONE` / `View.VISIBLE` (no `WindowManager` add/remove jank or FAB flash).
-- **20-page instant scroll-back cache (`PageCache`):** remembers the past **20 translated pages** using exact **SHA-256** + perceptual **24×40 clean-artwork thumbnail matching** (`MAD ≤ 6.5`), so scrolling back up restores bubbles instantly with zero API call even when slightly offset.
-- **Always translating until stopped:** single-tap on the green **`文A`** bubble forces an instant scan (never accidentally pauses); scrolling during an in-flight API call cancels the stale result and translates the new page next; HTTP `429`/transient errors back off briefly (`6s`/`2.5s`) and **auto-retry** without dropping the page. Pause or stop anytime via **long-press → Pause Auto-Translate / Stop Service** or the notification **Stop** button.
-- **Touch pass-through overlay:** uses `FLAG_NOT_TOUCHABLE` so you swipe, scroll, and pinch-zoom right through translated bubbles inside Brave / Mihon / Webtoon.
+- **Exact full-screen alignment (zero cutout/nav drift):** sets `layoutInDisplayCutoutMode = ALWAYS` (API 30+; `SHORT_EDGES` API 28–29) + `setFitInsetsTypes(0)` and maps `[0..1000]` coordinates against the exact `MediaProjection` capture bounds minus `getLocationOnScreen`, re-checking window origin on draw.
+- **Seamless opaque color matching (`ColorSampler`):** samples the dominant perimeter-ring median color (resists edge ink strokes) and renders **100% opaque** fills with high-contrast text (`#111319` / `#F8F9FC`) and shape-adaptive corners (`bubble` / `box` / `sfx`), eliminating raw text bleed-through.
+- **Sharper detection & deduplication:** updated prompt enforces `[top, left, bottom, right]` ordering with full punctuation/furigana coverage, `MangaJsonParser` repairs swapped corners and deduplicates overlapping boxes (`IoU > 0.72`), and JPEG quality is raised to **88%**.
+- **Shifted 20-page instant scroll-back cache (`PageCache`):** remembers the past **20 translated pages** using exact **SHA-256** + **24×40 perceptual matching with vertical shift tolerance** (`dy = -2..+2` rows, `MAD ≤ 8.5`) and repositions cached bubbles vertically to match your exact scroll stop — restoring cached pages as soon as you settle without waiting for the full settle timer or calling the API.
+- **Zero screen pausing & always translating:** ALL `ImageReader` polling, `Bitmap` decoding/scaling, JPEG encoding, and cache lookups run off the UI thread on `HandlerThread("CaptureWorker")` + separate HTTP thread, using `maxImages=3`, a static-screen scaled-frame fallback (`lastCleanScaled`), and one persistent overlay view (`FLAG_NOT_TOUCHABLE` touch pass-through). Single-tap on green **`文A`** forces an instant scan; long-press or notification **Stop** pauses/stops.
 
 ## Supported Manga & Comic Source Languages (12)
 
@@ -39,7 +40,7 @@ Peeking at any translated bubble displays its dynamically sized language badge (
 
 ## Install & Setup
 
-1. Download and install `downloads/manga-translate-overlay.apk` (updates right over v1.0.0 / v1.1.0; allow *Install unknown apps* if prompted).
+1. Download and install `downloads/manga-translate-overlay.apk` (updates right over v1.0.0–v1.3.0 with the same signing key, keeping your saved API key and settings; allow *Install unknown apps* if prompted).
 2. Open **Manga Translate**:
    - Choose **Gemini Native** (default `gemini-3.5-flash-lite`, or `gemini-3.8-flash`) **or** **OpenAI-Compatible** (`gpt-4o-mini`, `gpt-4o`, OpenRouter, Groq, etc.).
    - Get a free-tier Gemini key at https://aistudio.google.com/apikey (stored privately on-device with `android:allowBackup="false"` and HTTPS-only networking).
@@ -51,8 +52,8 @@ Peeking at any translated bubble displays its dynamically sized language badge (
 
 - **Zero external bloat (pure Android SDK Java):** no AndroidX, Compose, OkHttp, or Gradle dependencies — compiles directly via `aapt2` + `javac` + `d8` + `zipalign` + `apksigner`.
 - **Android 14 (`API 34`) safe `mediaProjection` lifecycle:** `startForeground(..., FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)` *before* `getMediaProjection()` and `registerCallback()` *before* `createVirtualDisplay()`. Reuses one `VirtualDisplay` + `ImageReader` across pages.
-- **Row-stride-safe capture + JPEG 82% downscale:** configurable `1024px` / `1280px` / `1600px`.
-- **SHA-256 12-page RAM LRU cache:** keyed by image hash + selected source languages + target language + provider + model.
+- **Row-stride-safe capture + JPEG 88% downscale:** configurable `1024px` / `1280px` / `1600px`.
+- **Two-tier 20-page RAM LRU cache:** SHA-256 exact match + vertically shift-tolerant `24×40` perceptual thumbnail match (`dy = -2..+2`), scoped by source languages, target language, provider, and model.
 - **Single-`Canvas` overlay + binary-search `StaticLayout` fit + dynamic badge chips:** positioned cleanly above Android's 3-button or gesture navigation bar via `WindowInsets`.
 
 ## Rebuild & Test
@@ -62,4 +63,4 @@ chmod +x build.sh
 KEYSTORE_PASS=yourpass ./build.sh
 ```
 
-Runs `MangaJsonParserTest` automatically before packaging `dist/manga-translate-overlay.apk`.
+Runs `MangaJsonParserTest`, `ScrollDetectorTest`, `PageCacheTest`, and `ColorSamplerTest` automatically before packaging `dist/manga-translate-overlay.apk`.

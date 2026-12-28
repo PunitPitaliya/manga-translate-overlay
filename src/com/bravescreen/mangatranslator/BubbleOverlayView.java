@@ -71,6 +71,11 @@ public final class BubbleOverlayView extends View {
 
     private int lastW = 0;
     private int lastH = 0;
+    private int lastOx = 0;
+    private int lastOy = 0;
+    private int captureW = 0;
+    private int captureH = 0;
+    private final int[] winLoc = new int[2];
 
     // Control bar buttons (computed on layout/draw)
     private final RectF barRect = new RectF();
@@ -87,7 +92,7 @@ public final class BubbleOverlayView extends View {
         this.density = ctx.getResources().getDisplayMetrics().density;
 
         strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(Math.max(1f, density * 1.1f));
+        strokePaint.setStrokeWidth(Math.max(1f, density * 0.9f));
 
         barBgPaint.setColor(0xE614161F);
         pillPaint.setColor(0xFF232736);
@@ -107,6 +112,12 @@ public final class BubbleOverlayView extends View {
     private float dp(float v) { return v * density; }
     private float sp(float v) {
         return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, getResources().getDisplayMetrics());
+    }
+
+    /** Sets the exact MediaProjection capture dimensions so boxes never drift due to cutout/nav insets. */
+    public void setCaptureBounds(int cw, int ch) {
+        this.captureW = cw;
+        this.captureH = ch;
     }
 
     public void setResults(List<MangaBlock> newBlocks, String meta, boolean dark) {
@@ -194,47 +205,66 @@ public final class BubbleOverlayView extends View {
         lastW = w;
         lastH = h;
 
-        float pad = dp(5);
+        // Exact mapping: normalized [0..1000] -> full MediaProjection screen coords -> local View coords.
+        int refW = captureW > 0 ? captureW : w;
+        int refH = captureH > 0 ? captureH : h;
+        getLocationOnScreen(winLoc);
+        lastOx = winLoc[0];
+        lastOy = winLoc[1];
+        float ox = lastOx;
+        float oy = lastOy;
+
+        // Small outward bleed covers punctuation/furigana strokes cleanly without leaving raw ghosts.
+        float bleed = dp(2.5f);
+        float pad = dp(4f);
         for (int idx = 0; idx < blocks.size(); idx++) {
             MangaBlock b = blocks.get(idx);
-            float left = (b.xMin / 1000f) * w;
-            float top = (b.yMin / 1000f) * h;
-            float right = (b.xMax / 1000f) * w;
-            float bottom = (b.yMax / 1000f) * h;
+            float left = (b.xMin / 1000f) * refW - ox - bleed;
+            float top = (b.yMin / 1000f) * refH - oy - bleed;
+            float right = (b.xMax / 1000f) * refW - ox + bleed;
+            float bottom = (b.yMax / 1000f) * refH - oy + bleed;
 
-            // Enforce minimum readable box size while keeping center aligned.
-            float minW = dp(54);
-            float minH = dp(26);
+            // Clamp inside visible view without drifting box centers.
+            left = Math.max(dp(1), left);
+            top = Math.max(dp(1), top);
+            right = Math.min(w - dp(1), right);
+            bottom = Math.min(h - dp(1), bottom);
+
+            // Enforce minimum readable box size while keeping exact center aligned.
+            float minW = dp(38);
+            float minH = dp(22);
             if (right - left < minW) {
                 float cx = (left + right) / 2f;
-                left = Math.max(dp(4), cx - minW / 2f);
-                right = Math.min(w - dp(4), left + minW);
+                left = Math.max(dp(1), cx - minW / 2f);
+                right = Math.min(w - dp(1), left + minW);
+                if (right - left < minW) left = Math.max(dp(1), right - minW);
             }
             if (bottom - top < minH) {
                 float cy = (top + bottom) / 2f;
-                top = Math.max(dp(4), cy - minH / 2f);
-                bottom = Math.min(h - dp(80), top + minH);
+                top = Math.max(dp(1), cy - minH / 2f);
+                bottom = Math.min(h - dp(1), top + minH);
+                if (bottom - top < minH) top = Math.max(dp(1), bottom - minH);
             }
 
             RectF rect = new RectF(left, top, right, bottom);
             boolean useOrig = showAllOriginal || peekingIndices.contains(idx);
             String label = useOrig && !b.orig.isEmpty() ? b.orig : b.text;
-            int innerW = Math.max(20, Math.round(rect.width() - pad * 2));
-            int innerH = Math.max(16, Math.round(rect.height() - pad * 2));
+            int innerW = Math.max(18, Math.round(rect.width() - pad * 2));
+            int innerH = Math.max(14, Math.round(rect.height() - pad * 2));
 
             StaticLayout layout = fitTextLayout(label, innerW, innerH);
-            float textY = rect.top + Math.max(pad, (rect.height() - layout.getHeight()) / 2f);
+            float textY = rect.top + (rect.height() - layout.getHeight()) / 2f;
             float textX = rect.left + pad;
             rendered.add(new RenderedBubble(b, rect, layout, textX, textY));
         }
     }
 
     /**
-     * Binary-searches the largest text size (9sp..20sp) that fits inside (maxW, maxH).
+     * Binary-searches the largest text size (8.5sp..21sp) that fits inside (maxW, maxH).
      */
     private StaticLayout fitTextLayout(String text, int maxW, int maxH) {
-        float lo = sp(9f);
-        float hi = sp(20f);
+        float lo = sp(8.5f);
+        float hi = sp(21f);
         StaticLayout best = null;
         for (int iter = 0; iter < 8; iter++) {
             float mid = (lo + hi) / 2f;
@@ -242,7 +272,7 @@ public final class BubbleOverlayView extends View {
             StaticLayout candidate = StaticLayout.Builder
                     .obtain(text, 0, text.length(), textPaint, maxW)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setLineSpacing(0f, 1.08f)
+                    .setLineSpacing(0f, 1.05f)
                     .setIncludePad(false)
                     .build();
             if (candidate.getHeight() <= maxH) {
@@ -253,11 +283,11 @@ public final class BubbleOverlayView extends View {
             }
         }
         if (best != null) return best;
-        textPaint.setTextSize(sp(9f));
+        textPaint.setTextSize(sp(8.5f));
         return StaticLayout.Builder
                 .obtain(text, 0, text.length(), textPaint, maxW)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setLineSpacing(0f, 1.04f)
+                .setLineSpacing(0f, 1.02f)
                 .setIncludePad(false)
                 .build();
     }
@@ -274,37 +304,71 @@ public final class BubbleOverlayView extends View {
             canvas.drawColor(0x28000000);
         }
 
-        if (darkBubbles) {
-            bgPaint.setColor(0xF0151822);
-            strokePaint.setColor(0xAAFB542B);
-            textPaint.setColor(0xFFF6F7FB);
-        } else {
-            bgPaint.setColor(0xFAFFFFFF);
-            strokePaint.setColor(0x55181A24);
-            textPaint.setColor(0xFF14161F);
+        // Re-check origin on draw in case Android adjusted window placement after layout.
+        if (!blocks.isEmpty()) {
+            getLocationOnScreen(winLoc);
+            if (lastW != w || lastH != h || lastOx != winLoc[0] || lastOy != winLoc[1]) {
+                rebuildLayouts(w, h);
+            }
         }
 
-        float rad = dp(10);
         for (int i = 0; i < rendered.size(); i++) {
             RenderedBubble rb = rendered.get(i);
-            // Expand slightly if text grew beyond tight box height at minimum font.
-            float drawTop = Math.min(rb.rect.top, rb.textY - dp(3));
-            float drawBottom = Math.max(rb.rect.bottom, rb.textY + rb.layout.getHeight() + dp(3));
+            MangaBlock mb = rb.block;
+            boolean hasSampled = !darkBubbles && mb.bgColor != 0;
+
+            // 100% opaque fill prevents faint raw CJK/Hangul strokes from bleeding through underneath.
+            if (hasSampled) {
+                bgPaint.setColor(mb.bgColor);
+                textPaint.setColor(mb.textColor);
+                int lum = ColorSampler.luminance(mb.bgColor);
+                strokePaint.setColor(lum >= 135 ? 0x18000000 : 0x22FFFFFF);
+            } else if (darkBubbles) {
+                bgPaint.setColor(0xFF151822);
+                strokePaint.setColor(0x88FB542B);
+                textPaint.setColor(0xFFF6F7FB);
+            } else {
+                bgPaint.setColor(0xFFFFFFFF);
+                strokePaint.setColor(0x22181A24);
+                textPaint.setColor(0xFF111319);
+            }
+
+            // Expand vertically just enough if minimum-font text needs slightly taller clearance.
+            float drawTop = Math.max(dp(1), Math.min(rb.rect.top, rb.textY - dp(2.5f)));
+            float drawBottom = Math.min(h - dp(1), Math.max(rb.rect.bottom, rb.textY + rb.layout.getHeight() + dp(2.5f)));
             RectF box = new RectF(rb.rect.left, drawTop, rb.rect.right, drawBottom);
 
-            canvas.drawRoundRect(box, rad, rad, bgPaint);
-            canvas.drawRoundRect(box, rad, rad, strokePaint);
+            // Shape-adaptive corner radius matches comic bubble geometry cleanly.
+            float rad;
+            if ("box".equals(mb.shape)) {
+                rad = dp(3.5f);
+            } else if ("sfx".equals(mb.shape)) {
+                rad = dp(7f);
+            } else {
+                rad = Math.min(dp(22f), Math.min(box.width(), box.height()) * 0.28f);
+            }
 
+            canvas.drawRoundRect(box, rad, rad, bgPaint);
+            // Only draw a subtle hairline border for unmatched/dark/sfx boxes so matched bubbles blend seamlessly.
+            if (!hasSampled || "sfx".equals(mb.shape)) {
+                canvas.drawRoundRect(box, rad, rad, strokePaint);
+            }
+
+            // Re-render text color cleanly for this bubble.
+            textPaint.setTextSize(rb.layout.getPaint().getTextSize());
+            int prevColor = rb.layout.getPaint().getColor();
+            rb.layout.getPaint().setColor(textPaint.getColor());
             canvas.save();
             canvas.translate(rb.textX, rb.textY);
             rb.layout.draw(canvas);
             canvas.restore();
+            rb.layout.getPaint().setColor(prevColor);
 
             // Show subtle language chip when peeking original text (dynamic width for ZH-CN / ZH-TW).
-            if ((showAllOriginal || peekingIndices.contains(i)) && !rb.block.lang.isEmpty()) {
-                String badgeLabel = rb.block.lang.toUpperCase();
+            if ((showAllOriginal || peekingIndices.contains(i)) && !mb.lang.isEmpty()) {
+                String badgeLabel = mb.lang.toUpperCase();
                 float chipW = Math.max(dp(24), badgeTextPaint.measureText(badgeLabel) + dp(10));
-                RectF chip = new RectF(box.left + dp(3), box.top - dp(10), box.left + dp(3) + chipW, box.top + dp(5));
+                RectF chip = new RectF(box.left + dp(3), Math.max(dp(2), box.top - dp(10)), box.left + dp(3) + chipW, Math.max(dp(17), box.top + dp(5)));
                 canvas.drawRoundRect(chip, dp(4), dp(4), badgePaint);
                 float ty = chip.centerY() - (badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f;
                 canvas.drawText(badgeLabel, chip.centerX(), ty, badgeTextPaint);
