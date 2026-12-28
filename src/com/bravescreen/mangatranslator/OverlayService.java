@@ -25,6 +25,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -46,9 +48,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * Android 14 (API 34) compliant foreground service owning:
  * - Single MediaProjection + VirtualDisplay + ImageReader reused across pages
- * - Draggable, edge-snapping floating bubble (tap = translate, long-press = quick menu)
- * - Row-stride-safe screenshot capture + downscale + JPEG 82% compression
- * - SHA-256 12-page RAM LRU cache (zero API cost when re-tapping unchanged page)
+ * - Auto-Translate on Scroll: low-CPU 24x40 luminance diff polling + settle hysteresis
+ *   + touch pass-through overlay (FLAG_NOT_TOUCHABLE) so Brave/Mihon scroll smoothly
+ * - Static-screen safe capture (keeps latest downscaled clean frame when overlay is hidden)
+ * - Rate-limit backoff (HTTP 429) & FLAG_SECURE all-black frame guard (zero wasted quota)
+ * - Draggable, edge-snapping floating bubble + SHA-256 12-page RAM LRU cache
  */
 public final class OverlayService extends Service {
     public static final String ACTION_START = "com.bravescreen.mangatranslator.START";
@@ -58,12 +62,16 @@ public final class OverlayService extends Service {
 
     private static final String CHANNEL_ID = "manga_translate_overlay";
     private static final int NOTIF_ID = 4201;
-    private static volatile boolean running = false;
+    private static final long POLL_INTERVAL_MS = 480L;
+    private static final long MIN_API_COOLDOWN_MS = 1800L;
+    private static final long RATE_LIMIT_BACKOFF_MS = 12000L;
 
+    private static volatile boolean running = false;
     public static boolean isRunning() { return running; }
 
     private AppPrefs prefs;
     private WindowManager wm;
+    private PowerManager powerManager;
     private Handler mainHandler;
     private ExecutorService executor;
 
@@ -77,16 +85,79 @@ public final class OverlayService extends Service {
     private FabView fabView;
     private WindowManager.LayoutParams fabParams;
     private BubbleOverlayView overlayView;
+    private WindowManager.LayoutParams overlayParams;
     private LinearLayout quickMenu;
 
     private boolean capturing = false;
     private final AtomicInteger captureGen = new AtomicInteger(0);
 
-    // Bounded 12-page SHA-256 LRU cache (key = sha256 + "|" + targetLang + "|" + model)
+    // Auto-scroll state
+    private volatile boolean autoScrollActive = true;
+    private ScrollDetector scrollDetector;
+    private boolean awaitingPostOverlayRef = false;
+    private Bitmap lastCleanScaled = null; // Latest overlay-free downscaled frame (static screen fallback)
+    private boolean pollingScheduled = false;
+
+    // Bounded 12-page SHA-256 LRU cache (key = sha256 + "|" + srcLangs + "|" + targetLang + "|" + provider + "|" + model)
     private final Map<String, VisionClient.Result> pageCache = new LinkedHashMap<String, VisionClient.Result>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, VisionClient.Result> eldest) {
             return size() > 12;
+        }
+    };
+
+    private final Runnable pollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            pollingScheduled = false;
+            if (!running || !autoScrollActive || imageReader == null) return;
+
+            // Pause quietly when screen is off or user is editing settings inside MainActivity.
+            if (MainActivity.isVisible || (powerManager != null && !powerManager.isInteractive())) {
+                scheduleNextPoll(1000L);
+                return;
+            }
+            if (capturing || awaitingPostOverlayRef) {
+                scheduleNextPoll(POLL_INTERVAL_MS);
+                return;
+            }
+
+            long now = SystemClock.elapsedRealtime();
+            boolean overlayShowing = overlayView != null;
+            byte[] thumb = pollLatestImage(!overlayShowing);
+            ScrollDetector.Action action = scrollDetector.onFrame(thumb, now, overlayShowing, capturing);
+
+            switch (action) {
+                case HIDE_OVERLAY:
+                    // User started scrolling — clear stale bubbles right away so artwork stays crisp.
+                    dismissOverlay();
+                    break;
+                case TRIGGER_CAPTURE:
+                    triggerCaptureAndTranslate(true);
+                    break;
+                case SKIP_BLACK_FRAME:
+                    Toast.makeText(OverlayService.this,
+                            "Protected screen (black frame) — skipped API call.",
+                            Toast.LENGTH_SHORT).show();
+                    break;
+                case NONE:
+                default:
+                    break;
+            }
+
+            scheduleNextPoll(POLL_INTERVAL_MS);
+        }
+    };
+
+    private final Runnable capturePostOverlayRefRunnable = new Runnable() {
+        @Override
+        public void run() {
+            awaitingPostOverlayRef = false;
+            if (!running || !autoScrollActive || overlayView == null) return;
+            byte[] ref = pollLatestImage(false);
+            if (ref != null) {
+                scrollDetector.markTranslatedReference(ref);
+            }
         }
     };
 
@@ -105,9 +176,17 @@ public final class OverlayService extends Service {
         super.onCreate();
         prefs = new AppPrefs(this);
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        powerManager = (PowerManager) getSystemService(POWER_SERVICE);
         mainHandler = new Handler(Looper.getMainLooper());
         executor = Executors.newSingleThreadExecutor();
+        initScrollDetector();
         createNotifChannel();
+    }
+
+    private void initScrollDetector() {
+        double changeThresh = prefs.getScrollSensitivity();
+        double moveThresh = Math.max(4.0, changeThresh * 0.45);
+        scrollDetector = new ScrollDetector(moveThresh, changeThresh, prefs.getSettleDelayMs(), MIN_API_COOLDOWN_MS);
     }
 
     @Override
@@ -116,6 +195,9 @@ public final class OverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+
+        autoScrollActive = prefs.isAutoScrollEnabled();
+        initScrollDetector();
 
         // CRITICAL Android 14 (API 34) order: call startForeground(mediaProjection) FIRST.
         Notification notif = buildNotification();
@@ -152,13 +234,63 @@ public final class OverlayService extends Service {
             setupVirtualDisplay();
             mountFab();
             running = true;
-            Toast.makeText(this, "Tap floating bubble on any manga page", Toast.LENGTH_SHORT).show();
+            updateFabVisual();
+            if (autoScrollActive) {
+                scheduleNextPoll(600L);
+                Toast.makeText(this, "Auto-scroll translate ON — scroll any manga page!", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Manual mode — tap 文A bubble on any manga page", Toast.LENGTH_SHORT).show();
+            }
         } catch (Throwable t) {
             Toast.makeText(this, "Overlay error: " + t.getMessage(), Toast.LENGTH_LONG).show();
             stopSelf();
         }
 
         return START_NOT_STICKY;
+    }
+
+    private void scheduleNextPoll(long delayMs) {
+        if (!running || !autoScrollActive || pollingScheduled) return;
+        pollingScheduled = true;
+        mainHandler.postDelayed(pollRunnable, delayMs);
+    }
+
+    private void stopPolling() {
+        pollingScheduled = false;
+        mainHandler.removeCallbacks(pollRunnable);
+        mainHandler.removeCallbacks(capturePostOverlayRefRunnable);
+        awaitingPostOverlayRef = false;
+        recycleCleanFrame();
+    }
+
+    private void setAutoScrollActive(boolean enabled, boolean announce) {
+        autoScrollActive = enabled;
+        prefs.setAutoScrollEnabled(enabled);
+        scrollDetector.reset();
+        updateOverlayTouchability();
+        updateFabVisual();
+        updateNotification();
+
+        if (enabled) {
+            scheduleNextPoll(450L);
+            if (announce) Toast.makeText(this, "Auto-scroll translate ON", Toast.LENGTH_SHORT).show();
+        } else {
+            stopPolling();
+            if (announce) Toast.makeText(this, "Auto-scroll paused (manual tap mode)", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void updateFabVisual() {
+        if (fabView != null) {
+            fabView.setAutoMode(autoScrollActive);
+        }
+    }
+
+    private void updateNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null && running) {
+            nm.notify(NOTIF_ID, buildNotification());
+        }
     }
 
     private void updateDisplayMetrics() {
@@ -213,6 +345,8 @@ public final class OverlayService extends Service {
         super.onConfigurationChanged(newConfig);
         if (mediaProjection != null) {
             dismissOverlay();
+            recycleCleanFrame();
+            scrollDetector.reset();
             setupVirtualDisplay();
             positionFab();
         }
@@ -233,6 +367,7 @@ public final class OverlayService extends Service {
         );
         fabParams.gravity = Gravity.TOP | Gravity.START;
         fabView = new FabView(this);
+        fabView.setAutoMode(autoScrollActive);
         positionFab();
         bindFabGestures(d);
         wm.addView(fabView, fabParams);
@@ -302,10 +437,13 @@ public final class OverlayService extends Service {
                             positionFab();
                         } else if (!longPressed && ev.getAction() == MotionEvent.ACTION_UP) {
                             dismissQuickMenu();
-                            if (overlayView != null) {
+                            if (autoScrollActive) {
+                                // Single tap pauses auto-scroll cleanly (and makes any visible overlay interactive for peeking).
+                                setAutoScrollActive(false, true);
+                            } else if (overlayView != null) {
                                 dismissOverlay();
                             } else {
-                                triggerCaptureAndTranslate();
+                                triggerCaptureAndTranslate(false);
                             }
                         }
                         return true;
@@ -321,10 +459,23 @@ public final class OverlayService extends Service {
         LinearLayout menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(Math.round(8 * d), Math.round(8 * d), Math.round(8 * d), Math.round(8 * d));
-        menu.setBackgroundColor(0xF0171A24);
+        menu.setBackgroundColor(0xF2171A24);
 
-        addMenuBtn(menu, "Translate Screen", () -> { dismissQuickMenu(); triggerCaptureAndTranslate(); });
-        addMenuBtn(menu, "Clear Overlay", () -> { dismissQuickMenu(); dismissOverlay(); });
+        addMenuBtn(menu, autoScrollActive ? "Auto-Scroll: ON (tap to pause)" : "Auto-Scroll: OFF (tap to turn ON)",
+                () -> { dismissQuickMenu(); setAutoScrollActive(!autoScrollActive, true); });
+        addMenuBtn(menu, "Translate Now",
+                () -> { dismissQuickMenu(); triggerCaptureAndTranslate(false); });
+        if (overlayView != null) {
+            addMenuBtn(menu, overlayView.isShowingAllOriginal() ? "Show Translation" : "Show Original",
+                    () -> { dismissQuickMenu(); overlayView.toggleAllOriginal(); });
+            addMenuBtn(menu, prefs.isDarkBubbles() ? "Light Bubbles" : "Dark Bubbles", () -> {
+                dismissQuickMenu();
+                boolean next = !prefs.isDarkBubbles();
+                prefs.setDarkBubbles(next);
+                if (overlayView != null) overlayView.setDarkBubbles(next);
+            });
+            addMenuBtn(menu, "Clear Overlay", () -> { dismissQuickMenu(); dismissOverlay(); });
+        }
         addMenuBtn(menu, "Open Settings", () -> {
             dismissQuickMenu();
             Intent i = new Intent(this, MainActivity.class);
@@ -332,9 +483,10 @@ public final class OverlayService extends Service {
             startActivity(i);
         });
         addMenuBtn(menu, "Stop Service", () -> { dismissQuickMenu(); stopSelf(); });
+        addMenuBtn(menu, "Close Menu", this::dismissQuickMenu);
 
         WindowManager.LayoutParams mp = new WindowManager.LayoutParams(
-                Math.round(180 * d),
+                Math.round(230 * d),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -342,8 +494,8 @@ public final class OverlayService extends Service {
         );
         mp.gravity = Gravity.TOP | Gravity.START;
         boolean left = "left".equals(prefs.getFabSide());
-        mp.x = left ? Math.round(16 * d) : Math.max(16, screenW - Math.round(196 * d));
-        mp.y = Math.max(80, Math.min(screenH - Math.round(240 * d), fabParams.y - Math.round(120 * d)));
+        mp.x = left ? Math.round(16 * d) : Math.max(16, screenW - Math.round(246 * d));
+        mp.y = Math.max(80, Math.min(screenH - Math.round(360 * d), fabParams.y - Math.round(160 * d)));
 
         quickMenu = menu;
         wm.addView(quickMenu, mp);
@@ -353,8 +505,8 @@ public final class OverlayService extends Service {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextColor(Color.WHITE);
-        tv.setTextSize(14f);
-        int ph = Math.round(12 * getResources().getDisplayMetrics().density);
+        tv.setTextSize(13.5f);
+        int ph = Math.round(11 * getResources().getDisplayMetrics().density);
         tv.setPadding(ph, ph, ph, ph);
         tv.setOnClickListener(v -> action.run());
         parent.addView(tv);
@@ -367,21 +519,29 @@ public final class OverlayService extends Service {
         }
     }
 
-    private void triggerCaptureAndTranslate() {
+    private void triggerCaptureAndTranslate(boolean fromAutoScroll) {
         if (capturing) return;
         capturing = true;
         final int gen = captureGen.incrementAndGet();
 
+        mainHandler.removeCallbacks(capturePostOverlayRefRunnable);
+        awaitingPostOverlayRef = false;
+
         // Hide our own UI cleanly before reading the frame so it never occludes manga text.
-        if (fabView != null) {
-            fabView.setVisibility(View.INVISIBLE);
-        }
+        if (fabView != null) fabView.setVisibility(View.INVISIBLE);
         dismissOverlay();
 
         mainHandler.postDelayed(() -> {
             Bitmap shot = null;
             try {
-                shot = grabLatestFrame();
+                shot = grabLatestFrame(fromAutoScroll ? 2 : 4);
+                if (shot == null && fromAutoScroll && lastCleanScaled != null && !lastCleanScaled.isRecycled()) {
+                    // Reuse latest overlay-free frame captured right as scrolling stopped on static screens.
+                    shot = lastCleanScaled;
+                    lastCleanScaled = null;
+                } else {
+                    recycleCleanFrame();
+                }
             } finally {
                 if (fabView != null) {
                     fabView.setVisibility(View.VISIBLE);
@@ -392,25 +552,27 @@ public final class OverlayService extends Service {
             if (shot == null) {
                 capturing = false;
                 if (fabView != null) fabView.setBusy(false);
-                Toast.makeText(this, "Could not capture frame. Try tapping again.", Toast.LENGTH_SHORT).show();
+                if (!fromAutoScroll) {
+                    Toast.makeText(this, "Could not capture frame. Try tapping again.", Toast.LENGTH_SHORT).show();
+                }
                 return;
             }
 
             final Bitmap finalShot = shot;
-            executor.execute(() -> processBitmap(finalShot, gen));
-        }, 160);
+            executor.execute(() -> processBitmap(finalShot, gen, fromAutoScroll));
+        }, fromAutoScroll ? 130 : 160);
     }
 
-    private Bitmap grabLatestFrame() {
+    /**
+     * Samples a tiny 24x40 grayscale thumbnail directly from ImageReader without allocating a full Bitmap.
+     * When {@code keepCleanBitmap} is true (overlay hidden), caches a downscaled copy in case the screen
+     * goes 100% static before capture triggers.
+     */
+    private byte[] pollLatestImage(boolean keepCleanBitmap) {
         if (imageReader == null) return null;
         Image img = null;
         try {
-            // Try up to 4 quick attempts in case compositor hasn't pushed a fresh frame yet.
-            for (int attempt = 0; attempt < 4; attempt++) {
-                img = imageReader.acquireLatestImage();
-                if (img != null) break;
-                try { Thread.sleep(35); } catch (InterruptedException ignored) { break; }
-            }
+            img = imageReader.acquireLatestImage();
             if (img == null) return null;
 
             Image.Plane plane = img.getPlanes()[0];
@@ -420,35 +582,30 @@ public final class OverlayService extends Service {
             int rowStride = plane.getRowStride();
             int imgW = img.getWidth();
             int imgH = img.getHeight();
-            int rowPaddingBytes = Math.max(0, rowStride - pixelStride * imgW);
 
-            Bitmap padded = Bitmap.createBitmap(
-                    imgW + rowPaddingBytes / pixelStride,
-                    imgH,
-                    Bitmap.Config.ARGB_8888
-            );
-            padded.copyPixelsFromBuffer(buf);
-
-            Bitmap cropped;
-            if (padded.getWidth() != imgW || padded.getHeight() != imgH) {
-                cropped = Bitmap.createBitmap(padded, 0, 0, imgW, imgH);
-                padded.recycle();
-            } else {
-                cropped = padded;
+            byte[] thumb = new byte[ScrollDetector.THUMB_SIZE];
+            int idx = 0;
+            for (int ty = 0; ty < ScrollDetector.THUMB_H; ty++) {
+                int y = Math.min(imgH - 1, (int) ((ty + 0.5f) * imgH / ScrollDetector.THUMB_H));
+                int rowOff = y * rowStride;
+                for (int tx = 0; tx < ScrollDetector.THUMB_W; tx++) {
+                    int x = Math.min(imgW - 1, (int) ((tx + 0.5f) * imgW / ScrollDetector.THUMB_W));
+                    int off = rowOff + x * pixelStride;
+                    int r = buf.get(off) & 0xFF;
+                    int g = buf.get(off + 1) & 0xFF;
+                    int b = buf.get(off + 2) & 0xFF;
+                    thumb[idx++] = (byte) ((r * 77 + g * 150 + b * 29) >> 8);
+                }
             }
 
-            // Downscale to maxDim (huge bandwidth + latency win while preserving CJK sharpness).
-            int maxDim = prefs.getMaxDim();
-            int longest = Math.max(cropped.getWidth(), cropped.getHeight());
-            if (longest > maxDim) {
-                float scale = maxDim / (float) longest;
-                int tw = Math.max(1, Math.round(cropped.getWidth() * scale));
-                int th = Math.max(1, Math.round(cropped.getHeight() * scale));
-                Bitmap scaled = Bitmap.createScaledBitmap(cropped, tw, th, true);
-                if (scaled != cropped) cropped.recycle();
-                return scaled;
+            if (keepCleanBitmap && !ScrollDetector.isAllBlack(thumb)) {
+                Bitmap scaled = decodeAndScaleFromImage(img);
+                if (scaled != null) {
+                    recycleCleanFrame();
+                    lastCleanScaled = scaled;
+                }
             }
-            return cropped;
+            return thumb;
         } catch (Throwable t) {
             return null;
         } finally {
@@ -456,7 +613,70 @@ public final class OverlayService extends Service {
         }
     }
 
-    private void processBitmap(Bitmap bmp, int gen) {
+    private Bitmap grabLatestFrame(int maxAttempts) {
+        if (imageReader == null) return null;
+        Image img = null;
+        try {
+            for (int attempt = 0; attempt < maxAttempts; attempt++) {
+                img = imageReader.acquireLatestImage();
+                if (img != null) break;
+                try { Thread.sleep(35); } catch (InterruptedException ignored) { break; }
+            }
+            if (img == null) return null;
+            return decodeAndScaleFromImage(img);
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (img != null) img.close();
+        }
+    }
+
+    private Bitmap decodeAndScaleFromImage(Image img) {
+        Image.Plane plane = img.getPlanes()[0];
+        ByteBuffer buf = plane.getBuffer();
+        buf.rewind();
+        int pixelStride = plane.getPixelStride();
+        int rowStride = plane.getRowStride();
+        int imgW = img.getWidth();
+        int imgH = img.getHeight();
+        int rowPaddingBytes = Math.max(0, rowStride - pixelStride * imgW);
+
+        Bitmap padded = Bitmap.createBitmap(
+                imgW + rowPaddingBytes / pixelStride,
+                imgH,
+                Bitmap.Config.ARGB_8888
+        );
+        padded.copyPixelsFromBuffer(buf);
+
+        Bitmap cropped;
+        if (padded.getWidth() != imgW || padded.getHeight() != imgH) {
+            cropped = Bitmap.createBitmap(padded, 0, 0, imgW, imgH);
+            padded.recycle();
+        } else {
+            cropped = padded;
+        }
+
+        int maxDim = prefs.getMaxDim();
+        int longest = Math.max(cropped.getWidth(), cropped.getHeight());
+        if (longest > maxDim) {
+            float scale = maxDim / (float) longest;
+            int tw = Math.max(1, Math.round(cropped.getWidth() * scale));
+            int th = Math.max(1, Math.round(cropped.getHeight() * scale));
+            Bitmap scaled = Bitmap.createScaledBitmap(cropped, tw, th, true);
+            if (scaled != cropped) cropped.recycle();
+            return scaled;
+        }
+        return cropped;
+    }
+
+    private void recycleCleanFrame() {
+        if (lastCleanScaled != null) {
+            if (!lastCleanScaled.isRecycled()) lastCleanScaled.recycle();
+            lastCleanScaled = null;
+        }
+    }
+
+    private void processBitmap(Bitmap bmp, int gen, boolean fromAutoScroll) {
         try {
             ByteArrayOutputStream baos = new ByteArrayOutputStream(192 * 1024);
             bmp.compress(Bitmap.CompressFormat.JPEG, 82, baos);
@@ -488,15 +708,25 @@ public final class OverlayService extends Service {
                 if (gen != captureGen.get()) return;
                 capturing = false;
                 if (fabView != null) fabView.setBusy(false);
-                String meta = res.blocks.size() + " bubbles • " + res.payloadKb + " KB • " + String.format(java.util.Locale.US, "%.1fs", res.latencyMs / 1000f);
+                String meta = res.blocks.size() + " bubbles • " + res.payloadKb + " KB • "
+                        + String.format(java.util.Locale.US, "%.1fs", res.latencyMs / 1000f);
                 showOverlayResults(res, meta);
             });
         } catch (Throwable t) {
+            final String msg = t.getMessage() != null ? t.getMessage() : "Translation failed.";
             mainHandler.post(() -> {
                 if (gen != captureGen.get()) return;
                 capturing = false;
                 if (fabView != null) fabView.setBusy(false);
-                showOverlayError(t.getMessage() != null ? t.getMessage() : "Translation failed.");
+                if (fromAutoScroll && (msg.contains("429") || msg.toLowerCase().contains("quota"))) {
+                    scrollDetector.applyBackoff(SystemClock.elapsedRealtime(), RATE_LIMIT_BACKOFF_MS);
+                    Toast.makeText(this, "Rate limit hit — auto-scroll paused for 12s.", Toast.LENGTH_LONG).show();
+                } else {
+                    if (fromAutoScroll) {
+                        scrollDetector.applyBackoff(SystemClock.elapsedRealtime(), 5000L);
+                    }
+                    showOverlayError(msg);
+                }
             });
         }
     }
@@ -505,24 +735,31 @@ public final class OverlayService extends Service {
         if (overlayView != null) return;
         overlayView = new BubbleOverlayView(this, new BubbleOverlayView.Listener() {
             @Override public void onDismiss() { dismissOverlay(); }
-            @Override public void onRescan() { triggerCaptureAndTranslate(); }
+            @Override public void onRescan() { triggerCaptureAndTranslate(false); }
             @Override public void onToggleTheme() {
                 boolean next = !prefs.isDarkBubbles();
                 prefs.setDarkBubbles(next);
             }
         });
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+        overlayView.setPassThrough(autoScrollActive);
+
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+        if (autoScrollActive) {
+            flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        }
+        overlayParams = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                flags,
                 PixelFormat.TRANSLUCENT
         );
-        lp.gravity = Gravity.TOP | Gravity.START;
-        wm.addView(overlayView, lp);
-        // Keep FAB floating above overlay so user can always tap to hide/re-scan.
+        overlayParams.gravity = Gravity.TOP | Gravity.START;
+        wm.addView(overlayView, overlayParams);
+
+        // Keep FAB floating above overlay so user can always pause/menu/stop.
         if (fabView != null) {
             try {
                 wm.removeView(fabView);
@@ -531,20 +768,56 @@ public final class OverlayService extends Service {
         }
     }
 
+    private void updateOverlayTouchability() {
+        if (overlayView == null || overlayParams == null) return;
+        overlayView.setPassThrough(autoScrollActive);
+        if (autoScrollActive) {
+            overlayParams.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        } else {
+            overlayParams.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        }
+        try {
+            wm.updateViewLayout(overlayView, overlayParams);
+        } catch (Exception ignored) {}
+    }
+
     private void showOverlayResults(VisionClient.Result res, String meta) {
+        if (autoScrollActive && res.blocks.isEmpty()) {
+            // Stay clean when scrolling through textless artwork panels in Auto mode.
+            byte[] ref = pollLatestImage(false);
+            if (ref != null) scrollDetector.markTranslatedReference(ref);
+            return;
+        }
         ensureOverlayView();
+        overlayView.setPassThrough(autoScrollActive);
         overlayView.setResults(res.blocks, meta, prefs.isDarkBubbles());
+
+        if (autoScrollActive) {
+            // Wait briefly for compositor to draw our overlay, then record reference thumb so we don't self-trigger.
+            awaitingPostOverlayRef = true;
+            mainHandler.removeCallbacks(capturePostOverlayRefRunnable);
+            mainHandler.postDelayed(capturePostOverlayRefRunnable, 240L);
+        }
     }
 
     private void showOverlayError(String msg) {
         ensureOverlayView();
+        overlayView.setPassThrough(autoScrollActive);
         overlayView.setError(msg);
+        if (autoScrollActive) {
+            awaitingPostOverlayRef = true;
+            mainHandler.removeCallbacks(capturePostOverlayRefRunnable);
+            mainHandler.postDelayed(capturePostOverlayRefRunnable, 260L);
+        }
     }
 
     private void dismissOverlay() {
+        mainHandler.removeCallbacks(capturePostOverlayRefRunnable);
+        awaitingPostOverlayRef = false;
         if (overlayView != null) {
             try { wm.removeView(overlayView); } catch (Exception ignored) {}
             overlayView = null;
+            overlayParams = null;
         }
     }
 
@@ -582,9 +855,13 @@ public final class OverlayService extends Service {
         Intent stopIntent = new Intent(this, OverlayService.class).setAction(ACTION_STOP);
         PendingIntent stopPi = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE);
 
+        String statusText = autoScrollActive
+                ? "Auto-scroll ON — pauses while reading, updates after scrolling."
+                : getString(R.string.notif_text);
+
         return new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle(getString(R.string.notif_title))
-                .setContentText(getString(R.string.notif_text))
+                .setContentText(statusText)
                 .setSmallIcon(android.R.drawable.ic_menu_search)
                 .setContentIntent(openPi)
                 .addAction(new Notification.Action.Builder(null, getString(R.string.notif_stop), stopPi).build())
@@ -593,6 +870,7 @@ public final class OverlayService extends Service {
     }
 
     private void releaseProjection() {
+        stopPolling();
         if (virtualDisplay != null) {
             virtualDisplay.release();
             virtualDisplay = null;
@@ -612,6 +890,7 @@ public final class OverlayService extends Service {
     public void onDestroy() {
         running = false;
         captureGen.incrementAndGet();
+        stopPolling();
         dismissQuickMenu();
         dismissOverlay();
         if (fabView != null) {
@@ -627,20 +906,21 @@ public final class OverlayService extends Service {
     public IBinder onBind(Intent intent) { return null; }
 
     /**
-     * Crisp custom-drawn circular floating pill ('文/A') with animated spinner arc when busy.
+     * Crisp circular floating pill ('文A'). Teal/emerald = Auto-Scroll ON, Brave orange = Manual mode.
      */
     private static final class FabView extends View {
         private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF arcRect = new RectF();
         private boolean busy = false;
+        private boolean autoMode = true;
         private float angle = 0f;
 
         FabView(Context ctx) {
             super(ctx);
             float d = ctx.getResources().getDisplayMetrics().density;
-            bg.setColor(0xE8FB542B);
             ring.setStyle(Paint.Style.STROKE);
             ring.setStrokeWidth(3f * d);
             ring.setColor(Color.WHITE);
@@ -648,10 +928,16 @@ public final class OverlayService extends Service {
             text.setTextSize(15f * d);
             text.setTextAlign(Paint.Align.CENTER);
             text.setFakeBoldText(true);
+            dotPaint.setColor(Color.WHITE);
         }
 
         void setBusy(boolean b) {
             this.busy = b;
+            invalidate();
+        }
+
+        void setAutoMode(boolean a) {
+            this.autoMode = a;
             invalidate();
         }
 
@@ -661,14 +947,19 @@ public final class OverlayService extends Service {
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
             float r = Math.min(cx, cy) - 3f * d;
-            bg.setColor(busy ? 0xF0171A24 : 0xDEFB542B);
+            int idleColor = autoMode ? 0xDE0E9F6E : 0xDEFB542B;
+            bg.setColor(busy ? 0xF0171A24 : idleColor);
             c.drawCircle(cx, cy, r, bg);
             if (busy) {
                 arcRect.set(cx - r, cy - r, cx + r, cy + r);
-                ring.setColor(0xFFFB542B);
+                ring.setColor(autoMode ? 0xFF31C48D : 0xFFFB542B);
                 c.drawArc(arcRect, angle, 110f, false, ring);
                 angle = (angle + 18f) % 360f;
                 postInvalidateDelayed(33);
+            } else if (autoMode) {
+                // Subtle glowing indicator dot showing auto-scroll active.
+                dotPaint.setColor(0xFFFFFFFF);
+                c.drawCircle(cx + r * 0.62f, cy - r * 0.58f, 4.2f * d, dotPaint);
             }
             float ty = cy - (text.descent() + text.ascent()) / 2f;
             c.drawText("文A", cx, ty, text);

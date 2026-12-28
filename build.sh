@@ -15,12 +15,15 @@ echo "==> 1. Cleaning build directories"
 rm -rf "$BUILD" "$DIST"
 mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/test-classes" "$BUILD/dex" "$BUILD/res_compiled" "$DIST"
 
-echo "==> 2. Running pure-JVM unit tests (MangaJsonParserTest)"
+echo "==> 2. Running pure-JVM unit tests (MangaJsonParserTest + ScrollDetectorTest)"
 javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaBlock.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaJsonParser.java" \
-  "$ROOT/tests/MangaJsonParserTest.java"
+  "$ROOT/src/com/bravescreen/mangatranslator/ScrollDetector.java" \
+  "$ROOT/tests/MangaJsonParserTest.java" \
+  "$ROOT/tests/ScrollDetectorTest.java"
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.MangaJsonParserTest
+java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ScrollDetectorTest
 
 echo "==> 3. Generating launcher PNG mipmaps (mdpi..xxxhdpi)"
 node -e '

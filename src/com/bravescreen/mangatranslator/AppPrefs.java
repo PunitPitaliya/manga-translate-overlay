@@ -24,6 +24,9 @@ public final class AppPrefs {
     public static final String KEY_LEGACY_LANG_ZH = "lang_zh";
     public static final String KEY_MAX_DIM = "max_dim";
     public static final String KEY_DARK_BUBBLES = "dark_bubbles";
+    public static final String KEY_AUTO_SCROLL = "auto_scroll";
+    public static final String KEY_SETTLE_MS = "settle_ms";
+    public static final String KEY_SCROLL_SENSITIVITY = "scroll_sensitivity";
     public static final String KEY_FAB_SIDE = "fab_side"; // "right" | "left"
     public static final String KEY_FAB_Y_PCT = "fab_y_pct";
 
@@ -135,6 +138,16 @@ public final class AppPrefs {
     }
 
     public boolean isDarkBubbles() { return prefs.getBoolean(KEY_DARK_BUBBLES, false); }
+    public boolean isAutoScrollEnabled() { return prefs.getBoolean(KEY_AUTO_SCROLL, true); }
+    public long getSettleDelayMs() {
+        int v = prefs.getInt(KEY_SETTLE_MS, 900);
+        return Math.max(400, Math.min(2500, v));
+    }
+    /** Scroll change threshold (MAD 0..255): 8 = sensitive, 12 = balanced, 22 = page-flip. */
+    public double getScrollSensitivity() {
+        int v = prefs.getInt(KEY_SCROLL_SENSITIVITY, 12);
+        return Math.max(5, Math.min(35, v));
+    }
     public String getFabSide() { return prefs.getString(KEY_FAB_SIDE, "right"); }
     public int getFabYPct() { return Math.max(10, Math.min(88, prefs.getInt(KEY_FAB_Y_PCT, 62))); }
 
@@ -148,6 +161,23 @@ public final class AppPrefs {
             int maxDim,
             boolean darkBubbles
     ) {
+        saveConfig(provider, apiKey, model, baseUrl, targetLang, sourceLangs, maxDim, darkBubbles,
+                isAutoScrollEnabled(), (int) getSettleDelayMs(), (int) getScrollSensitivity());
+    }
+
+    public void saveConfig(
+            String provider,
+            String apiKey,
+            String model,
+            String baseUrl,
+            String targetLang,
+            Map<String, Boolean> sourceLangs,
+            int maxDim,
+            boolean darkBubbles,
+            boolean autoScroll,
+            int settleMs,
+            int scrollSensitivity
+    ) {
         SharedPreferences.Editor ed = prefs.edit()
                 .putString(KEY_PROVIDER, provider)
                 .putString(KEY_API_KEY, apiKey.trim())
@@ -155,7 +185,10 @@ public final class AppPrefs {
                 .putString(KEY_BASE_URL, baseUrl.trim())
                 .putString(KEY_TARGET_LANG, targetLang)
                 .putInt(KEY_MAX_DIM, maxDim)
-                .putBoolean(KEY_DARK_BUBBLES, darkBubbles);
+                .putBoolean(KEY_DARK_BUBBLES, darkBubbles)
+                .putBoolean(KEY_AUTO_SCROLL, autoScroll)
+                .putInt(KEY_SETTLE_MS, settleMs)
+                .putInt(KEY_SCROLL_SENSITIVITY, scrollSensitivity);
 
         if (sourceLangs != null) {
             for (SourceLang sl : SOURCE_LANGS) {
@@ -169,6 +202,10 @@ public final class AppPrefs {
 
     public void setDarkBubbles(boolean dark) {
         prefs.edit().putBoolean(KEY_DARK_BUBBLES, dark).apply();
+    }
+
+    public void setAutoScrollEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_AUTO_SCROLL, enabled).apply();
     }
 
     public void saveFabPos(String side, int yPct) {

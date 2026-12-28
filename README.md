@@ -2,7 +2,7 @@
 
 Ultra-light **native Android floating overlay** (`minSdk 26`, `targetSdk 34` / Android 14 compliant) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave `1.101.68`**, Mihon, Webtoon, Chrome, X, or any other Android app — **no `brave://extensions` or Brave Nightly needed**.
 
-## Direct Download (`v1.1.0`)
+## Direct Download (`v1.2.0`)
 
 - **Android 14 Floating Overlay APK:**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
@@ -11,6 +11,14 @@ Ultra-light **native Android floating overlay** (`minSdk 26`, `targetSdk 34` / A
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
+## Auto-Translate While Scrolling (`v1.2.0`)
+
+- **Enabled by default** (green **`文A`** floating bubble with white indicator dot).
+- **Touch pass-through overlay:** uses `FLAG_NOT_TOUCHABLE` so you swipe, scroll, and pinch-zoom right through the translated bubbles inside Brave / Mihon / Webtoon.
+- **Scroll-settle detection:** polls a tiny 24×40 luminance grid every ~480ms (zero Bitmap allocations while idle), hides stale bubbles the instant you scroll, and only calls Vision AI after you **stop scrolling** (`0.5s` / **`0.9s`** / `1.5s`, configurable).
+- **Quota & battery protection:** enforces a `1.8s` cooldown between auto requests, pauses automatically when the screen is off or Settings is open, backs off for `12s` on HTTP `429`, and skips pure-black (`FLAG_SECURE`) protected frames without wasting API calls.
+- **One-tap control:** tap the green **`文A`** bubble to **pause** into manual mode (orange bubble — tap any translated bubble to peek original text); long-press anytime for the quick menu (**Auto-Scroll ON/OFF**, **Translate Now**, **Show Original/Translation**, **Dark/Light Bubbles**, **Clear Overlay**, **Open Settings**, **Stop Service**).
+
 ## Supported Manga & Comic Source Languages (12)
 
 - **East Asian (enabled by default):**
@@ -18,7 +26,7 @@ Ultra-light **native Android floating overlay** (`minSdk 26`, `targetSdk 34` / A
   - **Korean (`ko`)** — manhwa & vertical webtoons
   - **Chinese Simplified (`zh-CN`)** — Mainland manhua & webcomics
   - **Chinese Traditional (`zh-TW`)** — Taiwan & Hong Kong manhua (vertical RTL & horizontal)
-- **Additional Comic & Manga Languages (1-tap toggle or **Select All**):**
+- **Additional Comic & Manga Languages (1-tap toggle or Select All):**
   - **French (`fr`)** — *bande dessinée* / manfra
   - **Spanish (`es`)** — manga & cómic
   - **Italian (`it`)** — *fumetti* & manga
@@ -32,13 +40,13 @@ Peeking at any translated bubble displays its dynamically sized language badge (
 
 ## Install & Setup
 
-1. Download and install `downloads/manga-translate-overlay.apk` (updates right over v1.0.0; allow *Install unknown apps* if prompted).
+1. Download and install `downloads/manga-translate-overlay.apk` (updates right over v1.0.0 / v1.1.0; allow *Install unknown apps* if prompted).
 2. Open **Manga Translate**:
    - Choose **Gemini Native** (default `gemini-3.5-flash-lite`, or `gemini-3.8-flash`) **or** **OpenAI-Compatible** (`gpt-4o-mini`, `gpt-4o`, OpenRouter, Groq, etc.).
    - Get a free-tier Gemini key at https://aistudio.google.com/apikey (stored privately on-device with `android:allowBackup="false"` and HTTPS-only networking).
-   - Tap **Test API Connection**, pick your source comic languages (**East Asian** / **All** quick buttons) and target language, then tap **Start Floating Overlay**.
+   - Tap **Test API Connection**, pick your source comic languages (**East Asian** / **All** quick buttons), tune **Auto-Translate While Scrolling** if desired, then tap **Start Floating Overlay**.
 3. Grant **Display over other apps**, allow **Notifications**, and approve screen capture (**Entire screen** or **Brave**).
-4. Open **Brave** (or any manga app) and tap the orange **`文A`** floating bubble.
+4. Open **Brave** (or any manga app) and start scrolling — the green **`文A`** bubble updates each page automatically when you pause!
 
 ## Optimizations Built In
 

@@ -65,6 +65,7 @@ public final class BubbleOverlayView extends View {
     private final Set<Integer> peekingIndices = new HashSet<>();
     private boolean showAllOriginal = false;
     private boolean darkBubbles = false;
+    private boolean passThrough = false;
     private String metaText = "";
     private String errorText = null;
 
@@ -268,8 +269,10 @@ public final class BubbleOverlayView extends View {
         int h = getHeight();
         if (barRect.isEmpty()) layoutControlBar(w, h);
 
-        // Very subtle tint so user immediately perceives overlay mode.
-        canvas.drawColor(0x28000000);
+        // Very subtle tint in manual mode; transparent in pass-through auto-scroll mode.
+        if (!passThrough) {
+            canvas.drawColor(0x28000000);
+        }
 
         if (darkBubbles) {
             bgPaint.setColor(0xF0151822);
@@ -308,39 +311,60 @@ public final class BubbleOverlayView extends View {
             }
         }
 
-        // Status / empty / error pill above control bar.
+        // Status / empty / error pill above control bar (skip empty banner in auto-scroll mode to stay unobtrusive).
         String banner = errorText != null
                 ? errorText
-                : (rendered.isEmpty() ? "No matching manga/comic text detected for selected languages." : metaText);
+                : (rendered.isEmpty() ? (passThrough ? "" : "No matching manga/comic text detected for selected languages.") : metaText);
         if (banner != null && !banner.isEmpty()) {
             float hPad = dp(12);
             float maxTextW = Math.max(dp(100), barRect.width() - hPad * 2);
             Paint infoBg = new Paint(Paint.ANTI_ALIAS_FLAG);
-            infoBg.setColor(errorText != null ? 0xEB9C2314 : 0xE614161F);
+            infoBg.setColor(errorText != null ? 0xEB9C2314 : 0xCC14161F);
             TextPaint infoPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
             infoPaint.setColor(Color.WHITE);
-            infoPaint.setTextSize(sp(11.5f));
+            infoPaint.setTextSize(sp(11f));
             infoPaint.setTextAlign(Paint.Align.LEFT);
             StaticLayout sl = StaticLayout.Builder
                     .obtain(banner, 0, banner.length(), infoPaint, Math.round(maxTextW))
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
                     .build();
-            float bh = sl.getHeight() + dp(14);
-            float bw = Math.min(barRect.width(), Math.max(dp(140), hPad * 2 + maxLineWidth(sl)));
-            RectF infoRect = new RectF((w - bw) / 2f, barRect.top - dp(8) - bh, (w + bw) / 2f, barRect.top - dp(8));
+            float bh = sl.getHeight() + dp(10);
+            float bw = Math.min(barRect.width(), Math.max(dp(130), hPad * 2 + maxLineWidth(sl)));
+            float infoBottom = passThrough ? barRect.bottom : (barRect.top - dp(8));
+            RectF infoRect = new RectF((w - bw) / 2f, infoBottom - bh, (w + bw) / 2f, infoBottom);
             canvas.drawRoundRect(infoRect, dp(12), dp(12), infoBg);
             canvas.save();
-            canvas.translate(infoRect.left + (infoRect.width() - maxTextW) / 2f, infoRect.top + dp(7));
+            canvas.translate(infoRect.left + (infoRect.width() - maxTextW) / 2f, infoRect.top + dp(5));
             sl.draw(canvas);
             canvas.restore();
         }
 
-        // Bottom control bar
-        canvas.drawRoundRect(barRect, dp(18), dp(18), barBgPaint);
-        drawBarButton(canvas, btnOrig, showAllOriginal ? "Trans" : "Orig", false);
-        drawBarButton(canvas, btnTheme, darkBubbles ? "Light" : "Dark", false);
-        drawBarButton(canvas, btnRescan, "Rescan", false);
-        drawBarButton(canvas, btnClose, "Close", true);
+        // Bottom interactive control bar (manual mode only; hidden in pass-through auto-scroll mode).
+        if (!passThrough) {
+            canvas.drawRoundRect(barRect, dp(18), dp(18), barBgPaint);
+            drawBarButton(canvas, btnOrig, showAllOriginal ? "Trans" : "Orig", false);
+            drawBarButton(canvas, btnTheme, darkBubbles ? "Light" : "Dark", false);
+            drawBarButton(canvas, btnRescan, "Rescan", false);
+            drawBarButton(canvas, btnClose, "Close", true);
+        }
+    }
+
+    public void setPassThrough(boolean pt) {
+        if (this.passThrough != pt) {
+            this.passThrough = pt;
+            invalidate();
+        }
+    }
+
+    public void toggleAllOriginal() {
+        showAllOriginal = !showAllOriginal;
+        peekingIndices.clear();
+        rebuildLayouts(lastW, lastH);
+        invalidate();
+    }
+
+    public boolean isShowingAllOriginal() {
+        return showAllOriginal;
     }
 
     private float maxLineWidth(StaticLayout sl) {
@@ -360,6 +384,7 @@ public final class BubbleOverlayView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
+        if (passThrough) return false;
         if (ev.getAction() != MotionEvent.ACTION_UP) return true;
         float x = ev.getX();
         float y = ev.getY();
@@ -379,10 +404,7 @@ public final class BubbleOverlayView extends View {
             return true;
         }
         if (btnOrig.contains(x, y)) {
-            showAllOriginal = !showAllOriginal;
-            peekingIndices.clear();
-            rebuildLayouts(lastW, lastH);
-            invalidate();
+            toggleAllOriginal();
             return true;
         }
         if (barRect.contains(x, y)) return true;

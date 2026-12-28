@@ -48,6 +48,12 @@ public final class MainActivity extends Activity {
     };
     private static final String[] QUALITIES = {"1024px (Fast)", "1280px (Balanced)", "1600px (Sharp)"};
     private static final int[] QUALITY_VALS = {1024, 1280, 1600};
+    private static final String[] SETTLE_LABELS = {"Fast (0.5s)", "Balanced (0.9s)", "Token-saver (1.5s)"};
+    private static final int[] SETTLE_VALS = {500, 900, 1500};
+    private static final String[] SENS_LABELS = {"Sensitive (small scroll)", "Balanced (normal)", "Page flip (large change)"};
+    private static final int[] SENS_VALS = {8, 12, 22};
+
+    public static volatile boolean isVisible = false;
 
     private AppPrefs prefs;
     private Spinner spProvider;
@@ -57,8 +63,11 @@ public final class MainActivity extends Activity {
     private View baseUrlWrap;
     private Spinner spTarget;
     private Spinner spQuality;
+    private Spinner spSettle;
+    private Spinner spSens;
     private final Map<String, CheckBox> langChecks = new LinkedHashMap<>();
     private CheckBox cbDark;
+    private CheckBox cbAutoScroll;
     private TextView tvStatus;
     private TextView tvPermOverlay;
     private Button btnStart;
@@ -76,7 +85,14 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        isVisible = true;
         updateStateUi();
+    }
+
+    @Override
+    protected void onPause() {
+        isVisible = false;
+        super.onPause();
     }
 
     private int dp(float v) {
@@ -313,6 +329,33 @@ public final class MainActivity extends Activity {
         darkLp.topMargin = dp(8);
         langCard.addView(cbDark, darkLp);
 
+        // Card 2.5: Auto-Translate on Scroll
+        LinearLayout autoCard = card(root);
+        heading(autoCard, "Auto-Translate While Scrolling");
+        cbAutoScroll = makeCheck("Enable auto-scroll (touches pass through bubbles)");
+        autoCard.addView(cbAutoScroll);
+
+        label(autoCard, "Wait after you stop scrolling before translating");
+        spSettle = new Spinner(this);
+        spSettle.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
+        spSettle.setAdapter(makeAdapter(SETTLE_LABELS));
+        autoCard.addView(spSettle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        label(autoCard, "Scroll detection sensitivity");
+        spSens = new Spinner(this);
+        spSens.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
+        spSens.setAdapter(makeAdapter(SENS_LABELS));
+        autoCard.addView(spSens, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        TextView autoHint = new TextView(this);
+        autoHint.setText("Only translates once scrolling stops so you never waste Vision AI quota mid-scroll. Protected (black) frames are skipped automatically.");
+        autoHint.setTextColor(0xFF8C94AA);
+        autoHint.setTextSize(11.5f);
+        LinearLayout.LayoutParams ahLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ahLp.topMargin = dp(6);
+        autoCard.addView(autoHint, ahLp);
+
         // Card 3: Permissions & Launch
         LinearLayout runCard = card(root);
         heading(runCard, "Overlay Permissions & Start");
@@ -336,7 +379,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView tip = new TextView(this);
-        tip.setText("Tip: Once active, open Brave and tap the orange 文A bubble. Long-press it to open Settings or Stop. Tap any translated bubble to peek at the original text and its language tag (JA, KO, ZH-CN, ZH-TW, FR, etc.).");
+        tip.setText("Tip: Green 文A bubble = Auto-Scroll ON (swipe straight through bubbles to scroll Brave; tap bubble to pause/peek). Orange 文A bubble = Manual tap mode. Long-press bubble anytime for menu.");
         tip.setTextColor(0xFF8C94AA);
         tip.setTextSize(12f);
         LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
@@ -400,6 +443,7 @@ public final class MainActivity extends Activity {
             entry.getValue().setChecked(Boolean.TRUE.equals(states.get(entry.getKey())));
         }
         cbDark.setChecked(prefs.isDarkBubbles());
+        cbAutoScroll.setChecked(prefs.isAutoScrollEnabled());
 
         String tgt = prefs.getTargetLang();
         for (int i = 0; i < TARGET_LANGS.length; i++) {
@@ -414,6 +458,20 @@ public final class MainActivity extends Activity {
             if (QUALITY_VALS[i] == dim) qi = i;
         }
         spQuality.setSelection(qi);
+
+        int settle = (int) prefs.getSettleDelayMs();
+        int sti = 1;
+        for (int i = 0; i < SETTLE_VALS.length; i++) {
+            if (SETTLE_VALS[i] == settle) sti = i;
+        }
+        spSettle.setSelection(sti);
+
+        int sens = (int) Math.round(prefs.getScrollSensitivity());
+        int sni = 1;
+        for (int i = 0; i < SENS_VALS.length; i++) {
+            if (SENS_VALS[i] == sens) sni = i;
+        }
+        spSens.setSelection(sni);
     }
 
     private void saveValues() {
@@ -423,6 +481,8 @@ public final class MainActivity extends Activity {
         String base = etBaseUrl.getText().toString().trim();
         String tgt = TARGET_LANGS[Math.max(0, spTarget.getSelectedItemPosition())];
         int dim = QUALITY_VALS[Math.max(0, spQuality.getSelectedItemPosition())];
+        int settle = SETTLE_VALS[Math.max(0, spSettle.getSelectedItemPosition())];
+        int sens = SENS_VALS[Math.max(0, spSens.getSelectedItemPosition())];
         Map<String, Boolean> selected = new LinkedHashMap<>();
         boolean anyChecked = false;
         for (Map.Entry<String, CheckBox> entry : langChecks.entrySet()) {
@@ -436,7 +496,8 @@ public final class MainActivity extends Activity {
             if (jaCb != null) jaCb.setChecked(true);
             Toast.makeText(this, "At least one language required — enabled Japanese.", Toast.LENGTH_SHORT).show();
         }
-        prefs.saveConfig(provider, key, model, base, tgt, selected, dim, cbDark.isChecked());
+        prefs.saveConfig(provider, key, model, base, tgt, selected, dim, cbDark.isChecked(),
+                cbAutoScroll.isChecked(), settle, sens);
     }
 
     private void updateStateUi() {
