@@ -106,6 +106,9 @@ public final class OverlayService extends Service {
 
     private ScrollDetector scrollDetector;
     private final PageCache<VisionClient.Result> pageCache = new PageCache<>(PageCache.DEFAULT_CAPACITY);
+    private OcrEngine ocrEngine;
+    private MlKitTranslator mlKitTranslator;
+    private LocalLlmTranslator localLlmTranslator;
 
     // Accessed only on captureHandler
     private byte[] lastCleanThumb = null;
@@ -271,6 +274,10 @@ public final class OverlayService extends Service {
         captureThread.start();
         captureHandler = new Handler(captureThread.getLooper());
         apiExecutor = Executors.newSingleThreadExecutor();
+
+        ocrEngine = new OcrEngine();
+        mlKitTranslator = new MlKitTranslator();
+        localLlmTranslator = new LocalLlmTranslator(this);
 
         initScrollDetector();
         createNotifChannel();
@@ -669,10 +676,16 @@ public final class OverlayService extends Service {
     }
 
     private String currentScopeKey() {
-        return String.join(",", prefs.getEnabledSourceLangs())
-                + "|" + prefs.getTargetLang()
-                + "|" + prefs.getProvider()
-                + "|" + prefs.getModel();
+        String mode = prefs.getEngineMode();
+        String base = mode + "|" + String.join(",", prefs.getEnabledSourceLangs())
+                + "|" + prefs.getTargetLang();
+        if (AppPrefs.MODE_OFFLINE.equals(mode)) {
+            return base + "|" + prefs.getOfflineModel() + "|" + prefs.getOfflineBackend();
+        }
+        if (AppPrefs.MODE_NOKEY.equals(mode)) {
+            return base + "|gtx";
+        }
+        return base + "|" + prefs.getProvider() + "|" + prefs.getModel();
     }
 
     /**
@@ -977,7 +990,49 @@ public final class OverlayService extends Service {
                 return;
             }
 
-            VisionClient.Result res = VisionClient.translateImage(jpegBytes, prefs);
+            final String mode = prefs.getEngineMode();
+            final String targetLang = prefs.getTargetLang();
+            final List<String> srcLangs = prefs.getEnabledSourceLangs();
+            final long startMs = System.currentTimeMillis();
+
+            VisionClient.Result res;
+            String engineLabel;
+
+            if (AppPrefs.MODE_NOKEY.equals(mode)) {
+                localLlmTranslator.unload();
+                List<MangaBlock> ocrBlocks = ocrEngine.recognize(bmp, srcLangs);
+                if (gen != captureGen.get()) return;
+                List<MangaBlock> translated = FreeTextTranslator.translateBlocks(ocrBlocks, targetLang);
+                long elapsed = System.currentTimeMillis() - startMs;
+                res = new VisionClient.Result(translated, elapsed, 1, "online-free");
+                engineLabel = "Online Free";
+            } else if (AppPrefs.MODE_OFFLINE.equals(mode)) {
+                String modelId = prefs.getOfflineModel();
+                String backendPref = prefs.getOfflineBackend();
+                List<MangaBlock> ocrBlocks = ocrEngine.recognize(bmp, srcLangs);
+                if (gen != captureGen.get()) return;
+                boolean useLlm = !AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId)
+                        && OfflineModelManager.isDownloaded(this, modelId);
+                if (useLlm) {
+                    LocalLlmTranslator.TranslationResult llmRes = localLlmTranslator.translateBlocks(
+                            ocrBlocks, modelId, backendPref, targetLang, mlKitTranslator
+                    );
+                    long elapsed = System.currentTimeMillis() - startMs;
+                    res = new VisionClient.Result(llmRes.blocks, elapsed, 0, modelId);
+                    engineLabel = llmRes.label;
+                } else {
+                    localLlmTranslator.unload();
+                    List<MangaBlock> translated = mlKitTranslator.translateBlocks(ocrBlocks, targetLang);
+                    long elapsed = System.currentTimeMillis() - startMs;
+                    res = new VisionClient.Result(translated, elapsed, 0, "mlkit-fast");
+                    engineLabel = "Offline ML Kit";
+                }
+            } else {
+                localLlmTranslator.unload();
+                res = VisionClient.translateImage(jpegBytes, prefs);
+                engineLabel = "Vision AI";
+            }
+
             if (gen != captureGen.get()) return;
 
             List<MangaBlock> coloredBlocks = sampleColorsForBlocks(bmp, res.blocks);
@@ -986,11 +1041,13 @@ public final class OverlayService extends Service {
             );
             pageCache.put(scopeKey, hashKey, cleanThumb, coloredRes);
 
+            final String finalLabel = engineLabel;
             mainHandler.post(() -> {
                 if (gen != captureGen.get()) return;
                 capturing = false;
                 if (fabView != null) fabView.setBusy(false);
-                String meta = coloredRes.blocks.size() + " bubbles • " + pageCache.size() + "/20 cached • "
+                String meta = finalLabel + " • " + coloredRes.blocks.size() + " bubbles • "
+                        + pageCache.size() + "/20 cached • "
                         + String.format(java.util.Locale.US, "%.1fs", coloredRes.latencyMs / 1000f);
                 showOverlayResults(coloredRes, meta, cleanThumb, fromAutoScroll);
             });
@@ -1001,12 +1058,16 @@ public final class OverlayService extends Service {
                 capturing = false;
                 if (fabView != null) fabView.setBusy(false);
                 if (fromAutoScroll) {
-                    long backoff = (msg.contains("429") || msg.toLowerCase().contains("quota"))
-                            ? RATE_LIMIT_BACKOFF_MS
-                            : TRANSIENT_BACKOFF_MS;
+                    boolean rateLimited = msg.contains("429") || msg.toLowerCase().contains("quota");
+                    boolean missingPack = msg.toLowerCase().contains("ml kit offline pack")
+                            || msg.toLowerCase().contains("does not support")
+                            || msg.toLowerCase().contains("not downloaded");
+                    long backoff = rateLimited ? RATE_LIMIT_BACKOFF_MS : (missingPack ? 10000L : TRANSIENT_BACKOFF_MS);
                     captureHandler.post(() -> scrollDetector.applyBackoff(SystemClock.elapsedRealtime(), backoff));
-                    if (backoff == RATE_LIMIT_BACKOFF_MS) {
+                    if (rateLimited) {
                         Toast.makeText(this, "Rate limit hit — retrying in 6s...", Toast.LENGTH_SHORT).show();
+                    } else if (missingPack) {
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
                     }
                 } else {
                     showOverlayError(msg);
@@ -1138,9 +1199,12 @@ public final class OverlayService extends Service {
         Intent stopIntent = new Intent(this, OverlayService.class).setAction(ACTION_STOP);
         PendingIntent stopPi = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE);
 
+        String modeName = AppPrefs.MODE_OFFLINE.equals(prefs.getEngineMode())
+                ? "Offline AI"
+                : (AppPrefs.MODE_NOKEY.equals(prefs.getEngineMode()) ? "Online Free" : "Vision AI");
         String statusText = autoScrollActive
-                ? "Always translating ON (20-page scroll-back cache)"
-                : "Paused — tap 文A or open menu to resume";
+                ? modeName + " • Always translating (20-page cache)"
+                : modeName + " • Paused — tap 文A to resume";
 
         return new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle(getString(R.string.notif_title))
@@ -1188,6 +1252,18 @@ public final class OverlayService extends Service {
         releaseProjection();
         if (apiExecutor != null) apiExecutor.shutdownNow();
         if (captureThread != null) captureThread.quitSafely();
+        if (ocrEngine != null) {
+            ocrEngine.close();
+            ocrEngine = null;
+        }
+        if (mlKitTranslator != null) {
+            mlKitTranslator.close();
+            mlKitTranslator = null;
+        }
+        if (localLlmTranslator != null) {
+            localLlmTranslator.shutdown();
+            localLlmTranslator = null;
+        }
         super.onDestroy();
     }
 

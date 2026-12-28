@@ -17,6 +17,9 @@ public final class AppPrefs {
     public static final String PREF_NAME = "manga_translate_prefs";
 
     public static final String KEY_PROVIDER = "provider"; // "gemini" or "openai"
+    public static final String KEY_ENGINE_MODE = "engine_mode"; // "vision" | "nokey" | "offline"
+    public static final String KEY_OFFLINE_MODEL = "offline_model"; // "qwen3-1.7b" | "qwen3.5-0.8b" | "mlkit-fast"
+    public static final String KEY_OFFLINE_BACKEND = "offline_backend"; // "gpu_auto" | "cpu"
     public static final String KEY_API_KEY = "api_key";
     public static final String KEY_MODEL = "model";
     public static final String KEY_BASE_URL = "base_url";
@@ -29,6 +32,17 @@ public final class AppPrefs {
     public static final String KEY_SCROLL_SENSITIVITY = "scroll_sensitivity";
     public static final String KEY_FAB_SIDE = "fab_side"; // "right" | "left"
     public static final String KEY_FAB_Y_PCT = "fab_y_pct";
+
+    public static final String MODE_VISION = "vision";
+    public static final String MODE_NOKEY = "nokey";
+    public static final String MODE_OFFLINE = "offline";
+
+    public static final String OFFLINE_QWEN3_1_7B = "qwen3-1.7b";
+    public static final String OFFLINE_QWEN35_0_8B = "qwen3.5-0.8b";
+    public static final String OFFLINE_MLKIT_FAST = "mlkit-fast";
+
+    public static final String BACKEND_GPU_AUTO = "gpu_auto";
+    public static final String BACKEND_CPU = "cpu";
 
     public static final String DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
     public static final String DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
@@ -72,6 +86,23 @@ public final class AppPrefs {
 
     private static String langPrefKey(String code) {
         return "lang_" + code.toLowerCase().replace('-', '_');
+    }
+
+    public String getEngineMode() {
+        String mode = prefs.getString(KEY_ENGINE_MODE, MODE_VISION);
+        if (MODE_NOKEY.equals(mode) || MODE_OFFLINE.equals(mode)) return mode;
+        return MODE_VISION;
+    }
+
+    public String getOfflineModel() {
+        String m = prefs.getString(KEY_OFFLINE_MODEL, OFFLINE_QWEN3_1_7B);
+        if (OFFLINE_QWEN35_0_8B.equals(m) || OFFLINE_MLKIT_FAST.equals(m)) return m;
+        return OFFLINE_QWEN3_1_7B;
+    }
+
+    public String getOfflineBackend() {
+        String b = prefs.getString(KEY_OFFLINE_BACKEND, BACKEND_GPU_AUTO);
+        return BACKEND_CPU.equals(b) ? BACKEND_CPU : BACKEND_GPU_AUTO;
     }
 
     public String getProvider() {
@@ -178,7 +209,31 @@ public final class AppPrefs {
             int settleMs,
             int scrollSensitivity
     ) {
+        saveConfig(getEngineMode(), getOfflineModel(), getOfflineBackend(),
+                provider, apiKey, model, baseUrl, targetLang, sourceLangs, maxDim, darkBubbles,
+                autoScroll, settleMs, scrollSensitivity);
+    }
+
+    public void saveConfig(
+            String engineMode,
+            String offlineModel,
+            String offlineBackend,
+            String provider,
+            String apiKey,
+            String model,
+            String baseUrl,
+            String targetLang,
+            Map<String, Boolean> sourceLangs,
+            int maxDim,
+            boolean darkBubbles,
+            boolean autoScroll,
+            int settleMs,
+            int scrollSensitivity
+    ) {
         SharedPreferences.Editor ed = prefs.edit()
+                .putString(KEY_ENGINE_MODE, engineMode)
+                .putString(KEY_OFFLINE_MODEL, offlineModel)
+                .putString(KEY_OFFLINE_BACKEND, offlineBackend)
                 .putString(KEY_PROVIDER, provider)
                 .putString(KEY_API_KEY, apiKey.trim())
                 .putString(KEY_MODEL, model.trim())
@@ -198,6 +253,18 @@ public final class AppPrefs {
             ed.remove(KEY_LEGACY_LANG_ZH);
         }
         ed.apply();
+    }
+
+    public void setEngineMode(String mode) {
+        prefs.edit().putString(KEY_ENGINE_MODE, mode).apply();
+    }
+
+    public void setOfflineModel(String model) {
+        prefs.edit().putString(KEY_OFFLINE_MODEL, model).apply();
+    }
+
+    public void setOfflineBackend(String backend) {
+        prefs.edit().putString(KEY_OFFLINE_BACKEND, backend).apply();
     }
 
     public void setDarkBubbles(boolean dark) {

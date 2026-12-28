@@ -1,4 +1,6 @@
 build/
 dist/
+.gradle/
+local.properties
 *.jks
 *.keystore
