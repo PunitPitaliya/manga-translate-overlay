@@ -27,11 +27,14 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.Executors;
 
 /**
- * Clean, zero-dependency dark setup UI for configuring Vision AI, manga languages
- * (JP / KR / ZH), Android 14 permissions, and launching the floating overlay.
+ * Clean, zero-dependency dark setup UI for configuring Vision AI, manga/comic languages
+ * (JP, KR, Chinese Simplified & Traditional, FR, ES, IT, PT, TH, ID, VI, RU),
+ * Android 14 permissions, and launching the floating overlay.
  */
 public final class MainActivity extends Activity {
     private static final int REQ_OVERLAY = 1001;
@@ -54,7 +57,8 @@ public final class MainActivity extends Activity {
     private View baseUrlWrap;
     private Spinner spTarget;
     private Spinner spQuality;
-    private CheckBox cbJa, cbKo, cbZh, cbDark;
+    private final Map<String, CheckBox> langChecks = new LinkedHashMap<>();
+    private CheckBox cbDark;
     private TextView tvStatus;
     private TextView tvPermOverlay;
     private Button btnStart;
@@ -249,18 +253,47 @@ public final class MainActivity extends Activity {
 
         // Card 2: Languages & Style
         LinearLayout langCard = card(root);
-        heading(langCard, "Manga Languages & Display");
+        heading(langCard, "Manga & Comic Source Languages");
 
-        LinearLayout checks = new LinearLayout(this);
-        checks.setOrientation(LinearLayout.HORIZONTAL);
-        checks.setGravity(Gravity.CENTER_VERTICAL);
-        cbJa = makeCheck("JP");
-        cbKo = makeCheck("KR");
-        cbZh = makeCheck("ZH");
-        checks.addView(cbJa, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        checks.addView(cbKo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        checks.addView(cbZh, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        langCard.addView(checks);
+        LinearLayout presets = new LinearLayout(this);
+        presets.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams presetRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        presetRowLp.bottomMargin = dp(6);
+
+        Button btnEastAsian = makeMiniChip("East Asian (JP/KR/ZH)", 0xFF25293A);
+        btnEastAsian.setOnClickListener(v -> {
+            for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
+                CheckBox cb = langChecks.get(sl.code);
+                if (cb != null) cb.setChecked(sl.defaultEnabled);
+            }
+        });
+        Button btnAllLangs = makeMiniChip("Select All (12)", 0xFF25293A);
+        btnAllLangs.setOnClickListener(v -> {
+            for (CheckBox cb : langChecks.values()) cb.setChecked(true);
+        });
+        LinearLayout.LayoutParams chipLp1 = new LinearLayout.LayoutParams(0, dp(34), 1.3f);
+        chipLp1.rightMargin = dp(6);
+        presets.addView(btnEastAsian, chipLp1);
+        presets.addView(btnAllLangs, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        langCard.addView(presets, presetRowLp);
+
+        // 3 columns x 4 rows compact grid (fits cleanly on 360dp phones)
+        langChecks.clear();
+        AppPrefs.SourceLang[] allLangs = AppPrefs.SOURCE_LANGS;
+        for (int r = 0; r < allLangs.length; r += 3) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            for (int c = 0; c < 3 && (r + c) < allLangs.length; c++) {
+                AppPrefs.SourceLang sl = allLangs[r + c];
+                CheckBox cb = makeCheck(sl.label);
+                cb.setTextSize(11.5f);
+                langChecks.put(sl.code, cb);
+                row.addView(cb, new LinearLayout.LayoutParams(0, dp(40), 1f));
+            }
+            langCard.addView(row);
+        }
 
         label(langCard, "Translate into");
         spTarget = new Spinner(this);
@@ -303,7 +336,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView tip = new TextView(this);
-        tip.setText("Tip: Once active, open Brave 1.101.68 and tap the orange 文A bubble. Long-press it to open Settings or Stop. Tap any translated bubble to peek at the original Japanese/Korean/Chinese text.");
+        tip.setText("Tip: Once active, open Brave and tap the orange 文A bubble. Long-press it to open Settings or Stop. Tap any translated bubble to peek at the original text and its language tag (JA, KO, ZH-CN, ZH-TW, FR, etc.).");
         tip.setTextColor(0xFF8C94AA);
         tip.setTextSize(12f);
         LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
@@ -312,6 +345,17 @@ public final class MainActivity extends Activity {
         runCard.addView(tip, tipLp);
 
         setContentView(sv);
+    }
+
+    private Button makeMiniChip(String text, int fill) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(11.5f);
+        b.setBackground(roundBox(fill, 0x22FFFFFF, 8));
+        b.setPadding(dp(8), 0, dp(8), 0);
+        return b;
     }
 
     private CheckBox makeCheck(String text) {
@@ -351,9 +395,10 @@ public final class MainActivity extends Activity {
         etApiKey.setText(prefs.getApiKey());
         etModel.setText(prefs.getModel());
         etBaseUrl.setText(prefs.getBaseUrl());
-        cbJa.setChecked(prefs.isJaEnabled());
-        cbKo.setChecked(prefs.isKoEnabled());
-        cbZh.setChecked(prefs.isZhEnabled());
+        Map<String, Boolean> states = prefs.getSourceLangStates();
+        for (Map.Entry<String, CheckBox> entry : langChecks.entrySet()) {
+            entry.getValue().setChecked(Boolean.TRUE.equals(states.get(entry.getKey())));
+        }
         cbDark.setChecked(prefs.isDarkBubbles());
 
         String tgt = prefs.getTargetLang();
@@ -378,7 +423,20 @@ public final class MainActivity extends Activity {
         String base = etBaseUrl.getText().toString().trim();
         String tgt = TARGET_LANGS[Math.max(0, spTarget.getSelectedItemPosition())];
         int dim = QUALITY_VALS[Math.max(0, spQuality.getSelectedItemPosition())];
-        prefs.saveConfig(provider, key, model, base, tgt, cbJa.isChecked(), cbKo.isChecked(), cbZh.isChecked(), dim, cbDark.isChecked());
+        Map<String, Boolean> selected = new LinkedHashMap<>();
+        boolean anyChecked = false;
+        for (Map.Entry<String, CheckBox> entry : langChecks.entrySet()) {
+            boolean checked = entry.getValue().isChecked();
+            if (checked) anyChecked = true;
+            selected.put(entry.getKey(), checked);
+        }
+        if (!anyChecked) {
+            selected.put("ja", true);
+            CheckBox jaCb = langChecks.get("ja");
+            if (jaCb != null) jaCb.setChecked(true);
+            Toast.makeText(this, "At least one language required — enabled Japanese.", Toast.LENGTH_SHORT).show();
+        }
+        prefs.saveConfig(provider, key, model, base, tgt, selected, dim, cbDark.isChecked());
     }
 
     private void updateStateUi() {

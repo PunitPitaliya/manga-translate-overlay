@@ -297,19 +297,21 @@ public final class BubbleOverlayView extends View {
             rb.layout.draw(canvas);
             canvas.restore();
 
-            // Show subtle language chip when peeking original text.
+            // Show subtle language chip when peeking original text (dynamic width for ZH-CN / ZH-TW).
             if ((showAllOriginal || peekingIndices.contains(i)) && !rb.block.lang.isEmpty()) {
-                RectF chip = new RectF(box.left + dp(3), box.top - dp(10), box.left + dp(27), box.top + dp(5));
+                String badgeLabel = rb.block.lang.toUpperCase();
+                float chipW = Math.max(dp(24), badgeTextPaint.measureText(badgeLabel) + dp(10));
+                RectF chip = new RectF(box.left + dp(3), box.top - dp(10), box.left + dp(3) + chipW, box.top + dp(5));
                 canvas.drawRoundRect(chip, dp(4), dp(4), badgePaint);
                 float ty = chip.centerY() - (badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f;
-                canvas.drawText(rb.block.lang.toUpperCase(), chip.centerX(), ty, badgeTextPaint);
+                canvas.drawText(badgeLabel, chip.centerX(), ty, badgeTextPaint);
             }
         }
 
         // Status / empty / error pill above control bar.
         String banner = errorText != null
                 ? errorText
-                : (rendered.isEmpty() ? "No Japanese, Korean, or Chinese text detected." : metaText);
+                : (rendered.isEmpty() ? "No matching manga/comic text detected for selected languages." : metaText);
         if (banner != null && !banner.isEmpty()) {
             float hPad = dp(12);
             float maxTextW = Math.max(dp(100), barRect.width() - hPad * 2);

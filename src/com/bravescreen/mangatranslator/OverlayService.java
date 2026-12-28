@@ -463,7 +463,8 @@ public final class OverlayService extends Service {
             byte[] jpegBytes = baos.toByteArray();
             bmp.recycle();
 
-            String key = sha256Hex(jpegBytes) + "|" + prefs.getTargetLang() + "|" + prefs.getProvider() + "|" + prefs.getModel();
+            String srcKey = String.join(",", prefs.getEnabledSourceLangs());
+            String key = sha256Hex(jpegBytes) + "|" + srcKey + "|" + prefs.getTargetLang() + "|" + prefs.getProvider() + "|" + prefs.getModel();
             VisionClient.Result cached;
             synchronized (pageCache) {
                 cached = pageCache.get(key);

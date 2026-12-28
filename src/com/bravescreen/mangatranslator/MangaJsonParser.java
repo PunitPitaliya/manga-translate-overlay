@@ -11,26 +11,87 @@ public final class MangaJsonParser {
     private MangaJsonParser() {}
 
     public static String buildPrompt(String targetLang, boolean ja, boolean ko, boolean zh) {
+        List<String> codes = new ArrayList<>();
+        if (ja) codes.add("ja");
+        if (ko) codes.add("ko");
+        if (zh) {
+            codes.add("zh-CN");
+            codes.add("zh-TW");
+        }
+        return buildPrompt(targetLang, codes);
+    }
+
+    public static String buildPrompt(String targetLang, List<String> sourceCodes) {
         List<String> langs = new ArrayList<>();
-        if (ja) langs.add("Japanese (vertical right-to-left & horizontal; ignore separate furigana ruby text)");
-        if (ko) langs.add("Korean (manhwa/webtoon vertical & horizontal)");
-        if (zh) langs.add("Chinese (Simplified & Traditional manhua)");
+        if (sourceCodes != null) {
+            for (String code : sourceCodes) {
+                String desc = describeSourceLang(code);
+                if (desc != null && !langs.contains(desc)) {
+                    langs.add(desc);
+                }
+            }
+        }
         if (langs.isEmpty()) {
-            langs.add("Japanese, Korean, or Chinese");
+            langs.add("Japanese, Korean, Chinese (Simplified & Traditional)");
         }
         String joined = String.join(", ", langs);
         String tgt = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
 
-        return "You are an expert manga, manhwa, and manhua OCR translator.\n"
+        return "You are a professional manga, manhwa, manhua, and comic localizer and OCR translator.\n"
+                + "First understand the ENTIRE page context (who is speaking, mood, action, and relationship between characters) before translating individual bubbles.\n"
                 + "Find ALL readable speech bubbles, narration boxes, signs, and important dialogue on this screenshot written in: " + joined + ".\n"
-                + "Also translate visible foreign webpage/UI headings only if relevant to reading the comic; ignore browser address bar, status bar, and navigation buttons.\n"
-                + "Translate each text region naturally and accurately into " + tgt + ", keeping character tone and reading order.\n"
+                + "Ignore text already written in " + tgt + ", and ignore browser address bar, status bar, and navigation buttons.\n"
+                + "Natural translation rules (CRITICAL):\n"
+                + "- Translate into natural, fluent, everyday spoken " + tgt + " — NEVER stiff, robotic, or word-for-word literal translation.\n"
+                + "- Match each character's voice and emotion (casual, rude, shy, dramatic, formal, comedic) using natural contractions, phrasing, and punctuation (..., !?, —).\n"
+                + "- Infer omitted subjects and pronouns (I, you, we, he, she, they) from page context instead of producing awkward fragments.\n"
+                + "- Adapt idioms, slang, jokes, and cultural expressions by meaning so sentences read smoothly like a published comic.\n"
+                + "- Keep phrasing concise enough to fit comfortably inside the speech bubble, reading vertical text right-to-left top-to-bottom and horizontal text left-to-right top-to-bottom.\n"
+                + "- If a single sentence splits across two connected bubbles, translate it as one natural flowing sentence split naturally across those boxes.\n"
                 + "Return ONLY valid JSON with this exact schema:\n"
-                + "{\"blocks\":[{\"box_2d\":[ymin,xmin,ymax,xmax],\"orig\":\"source\",\"text\":\"translation\",\"lang\":\"ja|ko|zh\"}]}\n"
-                + "Rules:\n"
+                + "{\"blocks\":[{\"box_2d\":[ymin,xmin,ymax,xmax],\"orig\":\"source\",\"text\":\"translation\",\"lang\":\"ja|ko|zh-CN|zh-TW|fr|es|it|pt|th|id|vi|ru\"}]}\n"
+                + "Schema rules:\n"
                 + "- box_2d values must be integers from 0 to 1000 normalized to the full image.\n"
                 + "- Tightly wrap each speech bubble so the translated box fits inside cleanly.\n"
-                + "- No duplicate bubbles. Return {\"blocks\":[]} if there is no foreign comic text.";
+                + "- Use lang=\"zh-CN\" for Simplified Chinese and lang=\"zh-TW\" for Traditional Chinese.\n"
+                + "- No duplicate bubbles. Return {\"blocks\":[]} if there is no matching comic text.";
+    }
+
+    private static String describeSourceLang(String code) {
+        if (code == null) return null;
+        switch (normalizeLangCode(code)) {
+            case "ja": return "Japanese (vertical RTL & horizontal manga; ignore separate furigana ruby text)";
+            case "ko": return "Korean (manhwa/webtoon vertical & horizontal)";
+            case "zh-CN": return "Chinese Simplified (Mainland manhua & webcomics)";
+            case "zh-TW": return "Chinese Traditional (Taiwan/Hong Kong manhua, vertical RTL & horizontal)";
+            case "fr": return "French (bande dessinee / manfra)";
+            case "es": return "Spanish (manga / comic en espanol)";
+            case "it": return "Italian (fumetti / manga)";
+            case "pt": return "Portuguese (Brazilian/European comics & manga)";
+            case "th": return "Thai (webtoons / comics)";
+            case "id": return "Indonesian (komik / webtoons)";
+            case "vi": return "Vietnamese (truyen tranh / comics)";
+            case "ru": return "Russian (manga / comics)";
+            default: return null;
+        }
+    }
+
+    /**
+     * Normalizes Vision AI language tags while preserving zh-CN vs zh-TW distinction.
+     */
+    public static String normalizeLangCode(String raw) {
+        if (raw == null) return "";
+        String lower = raw.trim().toLowerCase().replace('_', '-');
+        if (lower.isEmpty()) return "";
+        if (lower.equals("zh-cn") || lower.equals("zh-hans") || lower.equals("zh-sg") || lower.equals("chs") || lower.equals("simplified")) {
+            return "zh-CN";
+        }
+        if (lower.equals("zh-tw") || lower.equals("zh-hant") || lower.equals("zh-hk") || lower.equals("zh-mo") || lower.equals("cht") || lower.equals("traditional")) {
+            return "zh-TW";
+        }
+        if (lower.startsWith("zh")) return "zh-CN";
+        if (lower.length() > 2) return lower.substring(0, 2);
+        return lower;
     }
 
     /**
@@ -82,8 +143,7 @@ public final class MangaJsonParser {
             if (yMax <= yMin + 4 || xMax <= xMin + 4) continue;
 
             String orig = asString(m.get("orig")).trim();
-            String lang = asString(m.get("lang")).trim().toLowerCase();
-            if (lang.length() > 2) lang = lang.substring(0, 2);
+            String lang = normalizeLangCode(asString(m.get("lang")));
 
             out.add(new MangaBlock(yMin, xMin, yMax, xMax, orig, text, lang));
         }

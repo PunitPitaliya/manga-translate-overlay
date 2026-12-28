@@ -44,9 +44,7 @@ public final class VisionClient {
 
         String prompt = MangaJsonParser.buildPrompt(
                 prefs.getTargetLang(),
-                prefs.isJaEnabled(),
-                prefs.isKoEnabled(),
-                prefs.isZhEnabled()
+                prefs.getEnabledSourceLangs()
         );
         String b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP);
         int payloadKb = Math.max(1, jpegBytes.length / 1024);
@@ -109,7 +107,7 @@ public final class VisionClient {
         JSONArray contents = new JSONArray().put(new JSONObject().put("role", "user").put("parts", parts));
 
         JSONObject genConfig = new JSONObject()
-                .put("temperature", 0.1)
+                .put("temperature", 0.25)
                 .put("responseMimeType", "application/json");
 
         JSONObject payload = new JSONObject()
@@ -151,7 +149,7 @@ public final class VisionClient {
 
         JSONObject payload = new JSONObject()
                 .put("model", model)
-                .put("temperature", 0.1)
+                .put("temperature", 0.25)
                 .put("response_format", new JSONObject().put("type", "json_object"))
                 .put("messages", messages);
 

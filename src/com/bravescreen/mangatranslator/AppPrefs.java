@@ -3,8 +3,15 @@ package com.bravescreen.mangatranslator;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * App-private SharedPreferences wrapper (allowBackup=false keeps API key local).
+ * Supports separate Chinese Simplified/Traditional and major global manga/comic languages.
  */
 public final class AppPrefs {
     public static final String PREF_NAME = "manga_translate_prefs";
@@ -14,9 +21,7 @@ public final class AppPrefs {
     public static final String KEY_MODEL = "model";
     public static final String KEY_BASE_URL = "base_url";
     public static final String KEY_TARGET_LANG = "target_lang";
-    public static final String KEY_LANG_JA = "lang_ja";
-    public static final String KEY_LANG_KO = "lang_ko";
-    public static final String KEY_LANG_ZH = "lang_zh";
+    public static final String KEY_LEGACY_LANG_ZH = "lang_zh";
     public static final String KEY_MAX_DIM = "max_dim";
     public static final String KEY_DARK_BUBBLES = "dark_bubbles";
     public static final String KEY_FAB_SIDE = "fab_side"; // "right" | "left"
@@ -26,10 +31,44 @@ public final class AppPrefs {
     public static final String DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
     public static final String DEFAULT_OPENAI_BASE = "https://api.openai.com/v1";
 
+    /**
+     * Source language definition for the 3x4 manga/comic selector grid.
+     */
+    public static final class SourceLang {
+        public final String code;
+        public final String label;
+        public final boolean defaultEnabled;
+
+        SourceLang(String code, String label, boolean defaultEnabled) {
+            this.code = code;
+            this.label = label;
+            this.defaultEnabled = defaultEnabled;
+        }
+    }
+
+    public static final SourceLang[] SOURCE_LANGS = {
+            new SourceLang("ja", "Japanese", true),
+            new SourceLang("ko", "Korean", true),
+            new SourceLang("zh-CN", "ZH-Simpl.", true),
+            new SourceLang("zh-TW", "ZH-Trad.", true),
+            new SourceLang("fr", "French", false),
+            new SourceLang("es", "Spanish", false),
+            new SourceLang("it", "Italian", false),
+            new SourceLang("pt", "Portuguese", false),
+            new SourceLang("th", "Thai", false),
+            new SourceLang("id", "Indonesian", false),
+            new SourceLang("vi", "Vietnamese", false),
+            new SourceLang("ru", "Russian", false),
+    };
+
     private final SharedPreferences prefs;
 
     public AppPrefs(Context ctx) {
         this.prefs = ctx.getApplicationContext().getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+    }
+
+    private static String langPrefKey(String code) {
+        return "lang_" + code.toLowerCase().replace('-', '_');
     }
 
     public String getProvider() {
@@ -55,9 +94,38 @@ public final class AppPrefs {
         return prefs.getString(KEY_TARGET_LANG, "English");
     }
 
-    public boolean isJaEnabled() { return prefs.getBoolean(KEY_LANG_JA, true); }
-    public boolean isKoEnabled() { return prefs.getBoolean(KEY_LANG_KO, true); }
-    public boolean isZhEnabled() { return prefs.getBoolean(KEY_LANG_ZH, true); }
+    public boolean isSourceLangEnabled(String code) {
+        String key = langPrefKey(code);
+        if (prefs.contains(key)) {
+            return prefs.getBoolean(key, false);
+        }
+        // Migrate legacy combined Chinese flag from v1.0.0 smoothly.
+        if (("zh-CN".equals(code) || "zh-TW".equals(code)) && prefs.contains(KEY_LEGACY_LANG_ZH)) {
+            return prefs.getBoolean(KEY_LEGACY_LANG_ZH, true);
+        }
+        for (SourceLang sl : SOURCE_LANGS) {
+            if (sl.code.equals(code)) return sl.defaultEnabled;
+        }
+        return false;
+    }
+
+    public List<String> getEnabledSourceLangs() {
+        List<String> enabled = new ArrayList<>();
+        for (SourceLang sl : SOURCE_LANGS) {
+            if (isSourceLangEnabled(sl.code)) {
+                enabled.add(sl.code);
+            }
+        }
+        return enabled.isEmpty() ? Collections.singletonList("ja") : enabled;
+    }
+
+    public Map<String, Boolean> getSourceLangStates() {
+        Map<String, Boolean> map = new LinkedHashMap<>();
+        for (SourceLang sl : SOURCE_LANGS) {
+            map.put(sl.code, isSourceLangEnabled(sl.code));
+        }
+        return map;
+    }
 
     public int getMaxDim() {
         int v = prefs.getInt(KEY_MAX_DIM, 1280);
@@ -76,24 +144,27 @@ public final class AppPrefs {
             String model,
             String baseUrl,
             String targetLang,
-            boolean ja,
-            boolean ko,
-            boolean zh,
+            Map<String, Boolean> sourceLangs,
             int maxDim,
             boolean darkBubbles
     ) {
-        prefs.edit()
+        SharedPreferences.Editor ed = prefs.edit()
                 .putString(KEY_PROVIDER, provider)
                 .putString(KEY_API_KEY, apiKey.trim())
                 .putString(KEY_MODEL, model.trim())
                 .putString(KEY_BASE_URL, baseUrl.trim())
                 .putString(KEY_TARGET_LANG, targetLang)
-                .putBoolean(KEY_LANG_JA, ja)
-                .putBoolean(KEY_LANG_KO, ko)
-                .putBoolean(KEY_LANG_ZH, zh)
                 .putInt(KEY_MAX_DIM, maxDim)
-                .putBoolean(KEY_DARK_BUBBLES, darkBubbles)
-                .apply();
+                .putBoolean(KEY_DARK_BUBBLES, darkBubbles);
+
+        if (sourceLangs != null) {
+            for (SourceLang sl : SOURCE_LANGS) {
+                Boolean on = sourceLangs.get(sl.code);
+                if (on != null) ed.putBoolean(langPrefKey(sl.code), on);
+            }
+            ed.remove(KEY_LEGACY_LANG_ZH);
+        }
+        ed.apply();
     }
 
     public void setDarkBubbles(boolean dark) {
