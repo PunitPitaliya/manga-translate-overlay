@@ -116,6 +116,8 @@ public final class OverlayService extends Service {
     private byte[] lastCleanScaledThumb = null;
     private Bitmap lastCleanScaled = null;
     private boolean awaitingCacheCheck = false;
+    private volatile String lastErrorMsg = "";
+    private volatile long lastErrorToastMs = 0L;
 
     private final Runnable pollRunnable = new Runnable() {
         @Override
@@ -484,6 +486,7 @@ public final class OverlayService extends Service {
                 }
             });
             overlayView.setCaptureBounds(screenW, screenH);
+            overlayView.setNightMode(prefs.isNightMode());
             overlayView.setPassThrough(autoScrollActive);
             overlayView.setVisibility(View.GONE);
 
@@ -612,37 +615,48 @@ public final class OverlayService extends Service {
     private void showQuickMenu() {
         dismissQuickMenu();
         float d = getResources().getDisplayMetrics().density;
+        ThemePalette pal = ThemePalette.of(prefs.isNightMode());
         LinearLayout menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(Math.round(8 * d), Math.round(8 * d), Math.round(8 * d), Math.round(8 * d));
-        menu.setBackgroundColor(0xF2171A24);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(pal.quickMenuBg);
+        bg.setCornerRadius(14 * d);
+        bg.setStroke(Math.max(1, Math.round(d)), pal.quickMenuBorder);
+        menu.setBackground(bg);
 
-        addMenuBtn(menu, autoScrollActive ? "Pause Auto-Translate" : "Resume Auto-Translate",
+        addMenuBtn(menu, pal, autoScrollActive ? "Pause Auto-Translate" : "Resume Auto-Translate",
                 () -> { dismissQuickMenu(); setAutoScrollActive(!autoScrollActive, true); });
-        addMenuBtn(menu, "Translate Now",
+        addMenuBtn(menu, pal, "Translate Now",
                 () -> { dismissQuickMenu(); triggerManualTranslate(); });
         if (overlayVisible && overlayView != null) {
-            addMenuBtn(menu, overlayView.isShowingAllOriginal() ? "Show Translation" : "Show Original",
+            addMenuBtn(menu, pal, overlayView.isShowingAllOriginal() ? "Show Translation" : "Show Original",
                     () -> { dismissQuickMenu(); overlayView.toggleAllOriginal(); });
-            addMenuBtn(menu, prefs.isDarkBubbles() ? "Light Bubbles" : "Dark Bubbles", () -> {
+            addMenuBtn(menu, pal, prefs.isDarkBubbles() ? "Light Bubbles" : "Dark Bubbles", () -> {
                 dismissQuickMenu();
                 boolean next = !prefs.isDarkBubbles();
                 prefs.setDarkBubbles(next);
                 if (overlayView != null) overlayView.setDarkBubbles(next);
             });
-            addMenuBtn(menu, "Clear Overlay", () -> { dismissQuickMenu(); hideOverlayFast(); });
+            addMenuBtn(menu, pal, "Clear Overlay", () -> { dismissQuickMenu(); hideOverlayFast(); });
         }
-        addMenuBtn(menu, "Open Settings", () -> {
+        addMenuBtn(menu, pal, prefs.isNightMode() ? "Switch to Light Mode" : "Switch to Night Mode", () -> {
+            dismissQuickMenu();
+            boolean nextNight = !prefs.isNightMode();
+            prefs.setNightMode(nextNight);
+            if (overlayView != null) overlayView.setNightMode(nextNight);
+        });
+        addMenuBtn(menu, pal, "Open Settings", () -> {
             dismissQuickMenu();
             Intent i = new Intent(this, MainActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
         });
-        addMenuBtn(menu, "Stop Service", () -> { dismissQuickMenu(); stopSelf(); });
-        addMenuBtn(menu, "Close Menu", this::dismissQuickMenu);
+        addMenuBtn(menu, pal, "Stop Service", () -> { dismissQuickMenu(); stopSelf(); });
+        addMenuBtn(menu, pal, "Close Menu", this::dismissQuickMenu);
 
         WindowManager.LayoutParams mp = new WindowManager.LayoutParams(
-                Math.round(220 * d),
+                Math.round(230 * d),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -650,17 +664,17 @@ public final class OverlayService extends Service {
         );
         mp.gravity = Gravity.TOP | Gravity.START;
         boolean left = "left".equals(prefs.getFabSide());
-        mp.x = left ? Math.round(16 * d) : Math.max(16, screenW - Math.round(236 * d));
-        mp.y = Math.max(80, Math.min(screenH - Math.round(360 * d), fabParams.y - Math.round(160 * d)));
+        mp.x = left ? Math.round(16 * d) : Math.max(16, screenW - Math.round(246 * d));
+        mp.y = Math.max(80, Math.min(screenH - Math.round(410 * d), fabParams.y - Math.round(180 * d)));
 
         quickMenu = menu;
         wm.addView(quickMenu, mp);
     }
 
-    private void addMenuBtn(LinearLayout parent, String label, Runnable action) {
+    private void addMenuBtn(LinearLayout parent, ThemePalette pal, String label, Runnable action) {
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextColor(Color.WHITE);
+        tv.setTextColor(pal.textPrimary);
         tv.setTextSize(13.5f);
         int ph = Math.round(11 * getResources().getDisplayMetrics().density);
         tv.setPadding(ph, ph, ph, ph);
@@ -949,7 +963,9 @@ public final class OverlayService extends Service {
             cropped = padded;
         }
 
-        int maxDim = prefs.getMaxDim();
+        int maxDim = AppPrefs.MODE_VISION.equals(prefs.getEngineMode())
+                ? prefs.getMaxDim()
+                : Math.max(prefs.getMaxDim(), 2200);
         int longest = Math.max(cropped.getWidth(), cropped.getHeight());
         if (longest > maxDim) {
             float scale = maxDim / (float) longest;
@@ -1015,7 +1031,9 @@ public final class OverlayService extends Service {
                         && OfflineModelManager.isDownloaded(this, modelId);
                 if (useLlm) {
                     LocalLlmTranslator.TranslationResult llmRes = localLlmTranslator.translateBlocks(
-                            ocrBlocks, modelId, backendPref, targetLang, mlKitTranslator
+                            ocrBlocks, modelId, backendPref, targetLang, mlKitTranslator,
+                            status -> mainHandler.post(() ->
+                                    Toast.makeText(OverlayService.this, status, Toast.LENGTH_LONG).show())
                     );
                     long elapsed = System.currentTimeMillis() - startMs;
                     res = new VisionClient.Result(llmRes.blocks, elapsed, 0, modelId);
@@ -1052,6 +1070,7 @@ public final class OverlayService extends Service {
                 showOverlayResults(coloredRes, meta, cleanThumb, fromAutoScroll);
             });
         } catch (Throwable t) {
+            android.util.Log.e("MangaTranslate", "Translation failed (" + prefs.getEngineMode() + ")", t);
             final String msg = t.getMessage() != null ? t.getMessage() : "Translation failed.";
             mainHandler.post(() -> {
                 if (gen != captureGen.get()) return;
@@ -1064,10 +1083,14 @@ public final class OverlayService extends Service {
                             || msg.toLowerCase().contains("not downloaded");
                     long backoff = rateLimited ? RATE_LIMIT_BACKOFF_MS : (missingPack ? 10000L : TRANSIENT_BACKOFF_MS);
                     captureHandler.post(() -> scrollDetector.applyBackoff(SystemClock.elapsedRealtime(), backoff));
-                    if (rateLimited) {
-                        Toast.makeText(this, "Rate limit hit — retrying in 6s...", Toast.LENGTH_SHORT).show();
-                    } else if (missingPack) {
-                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                    long nowMs = SystemClock.elapsedRealtime();
+                    if (!msg.equals(lastErrorMsg) || nowMs - lastErrorToastMs > 8000L) {
+                        lastErrorMsg = msg;
+                        lastErrorToastMs = nowMs;
+                        String shortToast = rateLimited
+                                ? "Rate limit hit — retrying in 6s..."
+                                : (msg.length() > 140 ? msg.substring(0, 140) + "..." : msg);
+                        Toast.makeText(this, shortToast, Toast.LENGTH_LONG).show();
                     }
                 } else {
                     showOverlayError(msg);
@@ -1133,6 +1156,7 @@ public final class OverlayService extends Service {
             return;
         }
         overlayView.setCaptureBounds(screenW, screenH);
+        overlayView.setNightMode(prefs.isNightMode());
         overlayView.setPassThrough(autoScrollActive);
         overlayView.setResults(res.blocks, meta, prefs.isDarkBubbles());
         overlayView.setVisibility(View.VISIBLE);
@@ -1147,6 +1171,7 @@ public final class OverlayService extends Service {
 
     private void showOverlayError(String msg) {
         if (overlayView == null) return;
+        overlayView.setNightMode(prefs.isNightMode());
         overlayView.setPassThrough(autoScrollActive);
         overlayView.setError(msg);
         overlayView.setVisibility(View.VISIBLE);

@@ -36,6 +36,16 @@ public final class FreeTranslateBatcherTest {
         eq(FreeTranslateBatcher.packBatch(Collections.singletonList("Hey")), "Hey", "single item has no marker");
         eq(FreeTranslateBatcher.unpackBatch("Hey there", 1)[0], "Hey there", "single item unpacked directly");
 
+        // Expanded global & Indian target language codes
+        eq(FreeTranslateBatcher.targetLangCode("Japanese"), "ja", "maps Japanese");
+        eq(FreeTranslateBatcher.targetLangCode("Chinese (Simplified)"), "zh-CN", "maps Chinese (Simplified)");
+        eq(FreeTranslateBatcher.targetLangCode("Chinese (Traditional)"), "zh-TW", "maps Chinese (Traditional)");
+        eq(FreeTranslateBatcher.targetLangCode("Punjabi"), "pa", "maps Punjabi");
+        eq(FreeTranslateBatcher.targetLangCode("Urdu"), "ur", "maps Urdu");
+        eq(FreeTranslateBatcher.targetLangCode("Ukrainian"), "uk", "maps Ukrainian");
+        eq(FreeTranslateBatcher.targetLangCode("Swahili"), "sw", "maps Swahili");
+        eq(FreeTranslateBatcher.targetLangCode("Filipino"), "tl", "maps Filipino");
+
         System.out.println("FreeTranslateBatcherTest PASSED (" + passed + " assertions)");
     }
 }

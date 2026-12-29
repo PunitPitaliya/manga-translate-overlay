@@ -14,7 +14,7 @@ echo "==> 1. Cleaning build outputs"
 rm -rf "$BUILD/test-classes" "$DIST"
 mkdir -p "$BUILD/test-classes" "$DIST"
 
-echo "==> 2. Running pure-JVM unit tests (6 suites)"
+echo "==> 2. Running pure-JVM unit tests (7 suites)"
 javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaBlock.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaJsonParser.java" \
@@ -23,18 +23,21 @@ javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/src/com/bravescreen/mangatranslator/ColorSampler.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/OfflineTextParser.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/FreeTranslateBatcher.java" \
+  "$ROOT/src/com/bravescreen/mangatranslator/ThemePalette.java" \
   "$ROOT/tests/MangaJsonParserTest.java" \
   "$ROOT/tests/ScrollDetectorTest.java" \
   "$ROOT/tests/PageCacheTest.java" \
   "$ROOT/tests/ColorSamplerTest.java" \
   "$ROOT/tests/OfflineTextParserTest.java" \
-  "$ROOT/tests/FreeTranslateBatcherTest.java"
+  "$ROOT/tests/FreeTranslateBatcherTest.java" \
+  "$ROOT/tests/ThemePaletteTest.java"
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.MangaJsonParserTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ScrollDetectorTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.PageCacheTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ColorSamplerTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.OfflineTextParserTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.FreeTranslateBatcherTest
+java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ThemePaletteTest
 
 echo "==> 3. Generating local signing keystore if missing"
 if [ ! -f "$KEYSTORE" ]; then
@@ -44,17 +47,19 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=Manga Translate Overlay,O=Local Build,C=IN" >/dev/null 2>&1
 fi
 
-echo "==> 4. Building signed release APK via Gradle (ML Kit OCR v2 + ML Kit Translate + LiteRT-LM 0.19.1)"
+echo "==> 4. Building signed release APK + Play Store AAB via Gradle (API 35 target, LiteRT-LM 0.19.1)"
 export ANDROID_HOME="$SDK"
 export ANDROID_SDK_ROOT="$SDK"
 export KEYSTORE_PASS="$KEY_PASS"
-gradle --no-daemon -p "$ROOT" assembleRelease
+gradle --no-daemon -p "$ROOT" assembleRelease bundleRelease
 
 OUT_APK="$DIST/manga-translate-overlay.apk"
+OUT_AAB="$DIST/manga-translate-overlay.aab"
 cp "$ROOT/build/outputs/apk/release/manga-translate-overlay-release.apk" "$OUT_APK"
+cp "$ROOT/build/outputs/bundle/release/manga-translate-overlay-release.aab" "$OUT_AAB"
 
 echo "==> 5. Verifying APK signature & manifest metadata"
 "$BT/apksigner" verify --print-certs "$OUT_APK" | head -n 6
 "$BT/aapt2" dump badging "$OUT_APK" | grep -E '^(package:|sdkVersion:|targetSdkVersion:|uses-permission:|application-label:|native-code:)'
-ls -lh "$OUT_APK"
-stat -c '%s bytes' "$OUT_APK"
+ls -lh "$OUT_APK" "$OUT_AAB"
+stat -c '%n %s bytes' "$OUT_APK" "$OUT_AAB"

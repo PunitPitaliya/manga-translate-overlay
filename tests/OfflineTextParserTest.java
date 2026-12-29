@@ -60,6 +60,22 @@ public final class OfflineTextParserTest {
         // Unclosed think block stripped cleanly
         eq(OfflineTextParser.stripThinking("Hello <think>truncated"), "Hello", "strips unclosed think block");
 
+        // Unnumbered exact-line-count fallback for local LLMs
+        String[] unnum = OfflineTextParser.parseNumberedTranslations("Here is the translation:\nHold on!\nLet's run!", 2);
+        eq(unnum[0], "Hold on!", "unnumbered fallback line 1");
+        eq(unnum[1], "Let's run!", "unnumbered fallback line 2");
+
+        // Expanded script detection (Indian, Slavic, MENA, Latin)
+        eq(OfflineTextParser.detectScriptLang("नमस्ते दोस्त", Arrays.asList("ja", "hi")), "hi", "detects Hindi Devanagari");
+        eq(OfflineTextParser.detectScriptLang("नमस्कार मित्रा", Collections.singletonList("mr")), "mr", "detects Marathi Devanagari when mr enabled");
+        eq(OfflineTextParser.detectScriptLang("তুমি কেমন আছো", Arrays.asList("bn")), "bn", "detects Bengali");
+        eq(OfflineTextParser.detectScriptLang("வணக்கம்", Arrays.asList("ta")), "ta", "detects Tamil");
+        eq(OfflineTextParser.detectScriptLang("నమస్కారం", Arrays.asList("te")), "te", "detects Telugu");
+        eq(OfflineTextParser.detectScriptLang("سلام دوست", Collections.singletonList("fa")), "fa", "detects Persian when fa enabled");
+        eq(OfflineTextParser.detectScriptLang("Привіт", Collections.singletonList("uk")), "uk", "detects Ukrainian when uk enabled");
+        ok(OfflineTextParser.isLatinSourceLang("en") && OfflineTextParser.isLatinSourceLang("tl"), "recognizes expanded Latin source langs");
+        ok(OfflineTextParser.isDevanagariSourceLang("hi") && OfflineTextParser.isDevanagariSourceLang("mr"), "recognizes Devanagari source langs");
+
         System.out.println("OfflineTextParserTest PASSED (" + passed + " assertions)");
     }
 }

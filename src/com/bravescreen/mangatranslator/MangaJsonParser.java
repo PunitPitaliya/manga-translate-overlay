@@ -49,7 +49,7 @@ public final class MangaJsonParser {
                 + "- Keep phrasing concise enough to fit comfortably inside the speech bubble, reading vertical text right-to-left top-to-bottom and horizontal text left-to-right top-to-bottom.\n"
                 + "- If a single sentence splits across two connected bubbles, translate it as one natural flowing sentence split naturally across those boxes.\n"
                 + "Return ONLY valid JSON with this exact schema:\n"
-                + "{\"blocks\":[{\"box_2d\":[ymin,xmin,ymax,xmax],\"orig\":\"source\",\"text\":\"translation\",\"lang\":\"ja|ko|zh-CN|zh-TW|fr|es|it|pt|th|id|vi|ru\",\"shape\":\"bubble|box|sfx\"}]}\n"
+                + "{\"blocks\":[{\"box_2d\":[ymin,xmin,ymax,xmax],\"orig\":\"source\",\"text\":\"translation\",\"lang\":\"ja|ko|zh-CN|zh-TW|en|de|fr|es|it|pt|pl|tr|nl|sv|cs|th|id|vi|ms|tl|hi|mr|bn|ta|te|ur|ru|uk|ar|fa\",\"shape\":\"bubble|box|sfx\"}]}\n"
                 + "Bounding box precision rules (CRITICAL):\n"
                 + "- box_2d MUST be [top, left, bottom, right] integers from 0 to 1000 normalized to the full image (ymin, xmin, ymax, xmax — NEVER swap x and y).\n"
                 + "- Cover ALL raw text characters in that bubble/box (including punctuation like !?, ..., small kana, accents, and any furigana next to/above the glyphs) so NO original characters stick out around the translated box.\n"
@@ -66,14 +66,32 @@ public final class MangaJsonParser {
             case "ko": return "Korean (manhwa/webtoon vertical & horizontal)";
             case "zh-CN": return "Chinese Simplified (Mainland manhua & webcomics)";
             case "zh-TW": return "Chinese Traditional (Taiwan/Hong Kong manhua, vertical RTL & horizontal)";
+            case "en": return "English (comics, manga & webtoons)";
+            case "de": return "German (manga & comics)";
             case "fr": return "French (bande dessinee / manfra)";
             case "es": return "Spanish (manga / comic en espanol)";
             case "it": return "Italian (fumetti / manga)";
             case "pt": return "Portuguese (Brazilian/European comics & manga)";
+            case "pl": return "Polish (komiks / manga)";
+            case "tr": return "Turkish (cizgi roman / manga)";
+            case "nl": return "Dutch (strip / manga)";
+            case "sv": return "Swedish (serier / manga)";
+            case "cs": return "Czech (komiks / manga)";
             case "th": return "Thai (webtoons / comics)";
             case "id": return "Indonesian (komik / webtoons)";
             case "vi": return "Vietnamese (truyen tranh / comics)";
+            case "ms": return "Malay (komik / webtoons)";
+            case "tl": return "Filipino/Tagalog (komiks / webtoons)";
+            case "hi": return "Hindi (Devanagari comics & manga)";
+            case "mr": return "Marathi (Devanagari comics & manga)";
+            case "bn": return "Bengali (Bangla comics & manga)";
+            case "ta": return "Tamil (comics & manga)";
+            case "te": return "Telugu (comics & manga)";
+            case "ur": return "Urdu (RTL comics & manga)";
             case "ru": return "Russian (manga / comics)";
+            case "uk": return "Ukrainian (manga / comics)";
+            case "ar": return "Arabic (RTL comics & manga)";
+            case "fa": return "Persian/Farsi (RTL comics & manga)";
             default: return null;
         }
     }

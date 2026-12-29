@@ -2,8 +2,10 @@ package com.bravescreen.mangatranslator;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -16,11 +18,15 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -41,10 +47,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Clean dark setup UI supporting all 3 translation modes:
+ * Play-Store-ready Material-inspired setup UI with cohesive Light Mode & Night Mode,
+ * edge-to-edge safe insets (Android 14/15), prominent MediaProjection disclosure,
+ * Privacy Policy / Data Safety / Open-Source Licenses dialogs, and all 3 translation modes:
  * 1) Vision AI (API key — Gemini Native / OpenAI-Compatible)
  * 2) Online Free (No key — bundled on-device ML Kit OCR + free text batching)
- * 3) 100% Offline AI (No internet — bundled ML Kit OCR + Qwen3-1.7B / Qwen3.5-0.8B via LiteRT-LM,
+ * 3) 100% Offline AI (No internet — bundled ML Kit OCR + Qwen3-1.7B / Qwen3-0.6B via LiteRT-LM,
  *    plus optional ~30 MB/lang ML Kit Translate packs as instant fallback)
  */
 public final class MainActivity extends Activity {
@@ -53,9 +61,19 @@ public final class MainActivity extends Activity {
     private static final int REQ_NOTIF = 1003;
 
     private static final String[] TARGET_LANGS = {
+            // English & Indian languages (13)
             "English", "Hindi", "Bengali", "Telugu", "Marathi", "Tamil",
-            "Gujarati", "Kannada", "Malayalam", "Spanish", "French",
-            "German", "Indonesian", "Portuguese", "Russian", "Arabic", "Thai", "Vietnamese"
+            "Gujarati", "Kannada", "Malayalam", "Punjabi", "Urdu", "Odia", "Nepali",
+            // East & Southeast Asian (9)
+            "Japanese", "Korean", "Chinese (Simplified)", "Chinese (Traditional)",
+            "Indonesian", "Malay", "Filipino", "Thai", "Vietnamese",
+            // European (23)
+            "Spanish", "French", "German", "Italian", "Portuguese", "Russian",
+            "Ukrainian", "Polish", "Dutch", "Swedish", "Norwegian", "Danish",
+            "Finnish", "Czech", "Slovak", "Romanian", "Hungarian", "Bulgarian",
+            "Croatian", "Slovenian", "Greek", "Catalan", "Turkish",
+            // Middle East, Africa & Others (7)
+            "Arabic", "Persian", "Hebrew", "Swahili", "Georgian", "Icelandic", "Welsh"
     };
     private static final String[] QUALITIES = {"1024px (Fast)", "1280px (Balanced)", "1600px (Sharp)"};
     private static final int[] QUALITY_VALS = {1024, 1280, 1600};
@@ -79,15 +97,23 @@ public final class MainActivity extends Activity {
             "CPU Only (4 threads)"
     };
 
+    private static final int ACCENT_VISION = 0xFFFB542B;
+    private static final int ACCENT_NOKEY = 0xFF0E9F6E;
+    private static final int ACCENT_OFFLINE = 0xFF6366F1;
+
     public static volatile boolean isVisible = false;
 
     private AppPrefs prefs;
+    private ThemePalette pal = ThemePalette.NIGHT;
     private String selectedMode = AppPrefs.MODE_VISION;
     private final ExecutorService bgExec = Executors.newSingleThreadExecutor();
     private final AtomicBoolean downloadCancel = new AtomicBoolean(false);
     private volatile boolean isDownloadingModel = false;
+    private int lastProgressPermille = 0;
+    private String lastProgressText = "";
 
-    // Mode pills & cards
+    // Mode tabs & cards
+    private Button btnThemeToggle;
     private Button btnModeVision;
     private Button btnModeNoKey;
     private Button btnModeOffline;
@@ -122,7 +148,8 @@ public final class MainActivity extends Activity {
     private final Map<String, CheckBox> langChecks = new LinkedHashMap<>();
     private CheckBox cbDark;
     private CheckBox cbAutoScroll;
-    private TextView tvPermOverlay;
+    private TextView tvPermOverlayBadge;
+    private TextView tvPermNotifBadge;
     private Button btnStart;
     private Button btnStop;
 
@@ -130,6 +157,8 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new AppPrefs(this);
+        pal = ThemePalette.of(prefs.isNightMode());
+        applySystemBars();
         buildUi();
         loadValues();
         updateModeUi();
@@ -141,6 +170,15 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         isVisible = true;
+        boolean prefNight = prefs.isNightMode();
+        if (prefNight != pal.isNight) {
+            saveValues();
+            pal = ThemePalette.of(prefNight);
+            applySystemBars();
+            buildUi();
+            loadValues();
+            updateModeUi();
+        }
         refreshOfflineStatus();
         updateStateUi();
     }
@@ -158,6 +196,55 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    @SuppressWarnings("deprecation")
+    private void applySystemBars() {
+        Window w = getWindow();
+        if (w == null) return;
+        w.setStatusBarColor(pal.bg);
+        w.setNavigationBarColor(pal.bg);
+        View decor = w.getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController ctrl = w.getInsetsController();
+            if (ctrl != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ctrl.setSystemBarsAppearance(pal.isNight ? 0 : mask, mask);
+            }
+        } else {
+            int flags = decor.getSystemUiVisibility();
+            if (!pal.isNight) {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            } else {
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            decor.setSystemUiVisibility(flags);
+        }
+    }
+
+    private void toggleThemeLive() {
+        saveValues();
+        boolean nextNight = !pal.isNight;
+        prefs.setNightMode(nextNight);
+        pal = ThemePalette.of(nextNight);
+        applySystemBars();
+        buildUi();
+        loadValues();
+        updateModeUi();
+        if (isDownloadingModel && pbOffline != null && tvOfflineStatus != null) {
+            spOfflineModel.setEnabled(false);
+            pbOffline.setVisibility(View.VISIBLE);
+            pbOffline.setProgress(lastProgressPermille);
+            btnDownloadModel.setText("Pause / Cancel Download");
+            btnDownloadModel.setEnabled(true);
+            btnDeleteModel.setVisibility(View.GONE);
+            if (!lastProgressText.isEmpty()) tvOfflineStatus.setText(lastProgressText);
+        }
+        refreshOfflineStatus();
+        updateStateUi();
+    }
+
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
@@ -166,15 +253,18 @@ public final class MainActivity extends Activity {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(fill);
         gd.setCornerRadius(dp(radDp));
-        if (stroke != 0) gd.setStroke(dp(1), stroke);
+        if (stroke != 0) gd.setStroke(Math.max(1, dp(1)), stroke);
         return gd;
     }
 
     private LinearLayout card(LinearLayout root) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(roundBox(0xFF181B25, 0x1AFFFFFF, 14));
-        c.setPadding(dp(14), dp(14), dp(14), dp(14));
+        c.setBackground(roundBox(pal.cardBg, pal.cardBorder, 18));
+        c.setPadding(dp(16), dp(16), dp(16), dp(16));
+        if (!pal.isNight) {
+            c.setElevation(dp(2));
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(12);
@@ -182,15 +272,29 @@ public final class MainActivity extends Activity {
         return c;
     }
 
+    private TextView sectionEyebrow(LinearLayout parent, String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text.toUpperCase(Locale.US));
+        tv.setTextColor(pal.textSecondary);
+        tv.setTextSize(10.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setLetterSpacing(0.08f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(2);
+        parent.addView(tv, lp);
+        return tv;
+    }
+
     private TextView heading(LinearLayout parent, String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(15f);
+        tv.setTextColor(pal.textPrimary);
+        tv.setTextSize(16f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
+        lp.bottomMargin = dp(10);
         parent.addView(tv, lp);
         return tv;
     }
@@ -198,11 +302,12 @@ public final class MainActivity extends Activity {
     private TextView label(LinearLayout parent, String text) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(0xFF98A0B5);
+        tv.setTextColor(pal.textSecondary);
         tv.setTextSize(12f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(6);
+        lp.topMargin = dp(8);
         lp.bottomMargin = dp(4);
         parent.addView(tv, lp);
         return tv;
@@ -211,17 +316,47 @@ public final class MainActivity extends Activity {
     private EditText input(LinearLayout parent, String hint, int inputType) {
         EditText et = new EditText(this);
         et.setHint(hint);
-        et.setHintTextColor(0xFF667085);
-        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(pal.hint);
+        et.setTextColor(pal.textPrimary);
         et.setTextSize(14f);
         et.setInputType(inputType);
         et.setSingleLine(true);
-        et.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
+        et.setBackground(roundBox(pal.inputBg, pal.inputBorder, 12));
         et.setPadding(dp(12), dp(10), dp(12), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         parent.addView(et, lp);
         return et;
+    }
+
+    /** Wraps Spinner inside a crisp bordered container with a trailing chevron visible in both Light and Night Mode. */
+    private Spinner styledSpinner(LinearLayout parent, String[] items) {
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setBackground(roundBox(pal.inputBg, pal.inputBorder, 12));
+
+        Spinner sp = new Spinner(this);
+        sp.setBackgroundColor(Color.TRANSPARENT);
+        sp.setAdapter(makeAdapter(items));
+        sp.setPadding(dp(4), 0, dp(28), 0);
+        wrap.addView(sp, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TextView chevron = new TextView(this);
+        chevron.setText("▾");
+        chevron.setTextColor(pal.textSecondary);
+        chevron.setTextSize(14f);
+        chevron.setClickable(false);
+        chevron.setFocusable(false);
+        FrameLayout.LayoutParams chLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        chLp.rightMargin = dp(12);
+        wrap.addView(chevron, chLp);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        parent.addView(wrap, lp);
+        return sp;
     }
 
     private Button button(LinearLayout parent, String text, int fill, int textColor) {
@@ -234,7 +369,7 @@ public final class MainActivity extends Activity {
         b.setBackground(roundBox(fill, 0, 12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        lp.topMargin = dp(8);
+        lp.topMargin = dp(10);
         parent.addView(b, lp);
         return b;
     }
@@ -245,7 +380,6 @@ public final class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setTextSize(12.5f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(Color.WHITE);
         b.setPadding(dp(4), 0, dp(4), 0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
         if (!last) lp.rightMargin = dp(6);
@@ -253,36 +387,143 @@ public final class MainActivity extends Activity {
         return b;
     }
 
+    private View permissionRow(LinearLayout parent, String titleText, String descText, TextView badgeOut, Runnable onTap) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(roundBox(pal.inputBg, pal.inputBorder, 12));
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setOnClickListener(v -> onTap.run());
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(titleText);
+        t.setTextColor(pal.textPrimary);
+        t.setTextSize(13f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        textCol.addView(t);
+
+        TextView d = new TextView(this);
+        d.setText(descText);
+        d.setTextColor(pal.textSecondary);
+        d.setTextSize(11f);
+        textCol.addView(d);
+
+        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        badgeOut.setTextSize(10.5f);
+        badgeOut.setTypeface(Typeface.DEFAULT_BOLD);
+        badgeOut.setPadding(dp(8), dp(4), dp(8), dp(4));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.leftMargin = dp(8);
+        row.addView(badgeOut, bLp);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        parent.addView(row, lp);
+        return row;
+    }
+
     private void buildUi() {
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0xFF0F1117);
+        sv.setBackgroundColor(pal.bg);
         sv.setFillViewport(true);
+        sv.setVerticalScrollBarEnabled(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(22), dp(16), dp(32));
+        root.setPadding(dp(16), dp(16), dp(16), dp(32));
         sv.addView(root);
 
-        // Header
+        // Edge-to-edge safe inset handling for Android 14 / 15 (API 35 target)
+        sv.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top = dp(14);
+            int bot = dp(24);
+            int left = dp(16);
+            int right = dp(16);
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets sys = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                top += sys.top;
+                bot += sys.bottom;
+                left += sys.left;
+                right += sys.right;
+            }
+            root.setPadding(left, top, right, bot);
+            return insets;
+        });
+
+        // Modern Material-style Top App Bar with Brand Badge + Live Light/Night Mode Pill
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdrLp.bottomMargin = dp(14);
+
+        TextView logo = new TextView(this);
+        logo.setText("文A");
+        logo.setTextColor(Color.WHITE);
+        logo.setTextSize(15f);
+        logo.setTypeface(Typeface.DEFAULT_BOLD);
+        logo.setGravity(Gravity.CENTER);
+        logo.setBackground(roundBox(ACCENT_VISION, 0, 12));
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        logoLp.rightMargin = dp(12);
+        header.addView(logo, logoLp);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout titleLine = new LinearLayout(this);
+        titleLine.setOrientation(LinearLayout.HORIZONTAL);
+        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView title = new TextView(this);
-        title.setText("Manga Translate Overlay");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(22f);
+        title.setText("Manga Translate");
+        title.setTextColor(pal.textPrimary);
+        title.setTextSize(20f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        titleLine.addView(title);
+
+        TextView verChip = new TextView(this);
+        verChip.setText("v2.2");
+        verChip.setTextColor(pal.textSecondary);
+        verChip.setTextSize(10f);
+        verChip.setTypeface(Typeface.DEFAULT_BOLD);
+        verChip.setBackground(roundBox(pal.buttonMutedBg, 0, 8));
+        verChip.setPadding(dp(6), dp(2), dp(6), dp(2));
+        LinearLayout.LayoutParams vcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vcLp.leftMargin = dp(8);
+        titleLine.addView(verChip, vcLp);
+        titleCol.addView(titleLine);
 
         TextView sub = new TextView(this);
-        sub.setText("3 modes: Vision AI • Online Free (No Key) • 100% Offline AI for Brave & any Android app.");
-        sub.setTextColor(0xFF98A0B5);
-        sub.setTextSize(13f);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = dp(4);
-        subLp.bottomMargin = dp(14);
-        root.addView(sub, subLp);
+        sub.setText("Floating comic & manga translator");
+        sub.setTextColor(pal.textSecondary);
+        sub.setTextSize(12f);
+        titleCol.addView(sub);
+
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        btnThemeToggle = new Button(this);
+        btnThemeToggle.setText(pal.isNight ? "☀ Light" : "🌙 Night");
+        btnThemeToggle.setAllCaps(false);
+        btnThemeToggle.setTextSize(12f);
+        btnThemeToggle.setTypeface(Typeface.DEFAULT_BOLD);
+        btnThemeToggle.setTextColor(pal.buttonMutedText);
+        btnThemeToggle.setBackground(roundBox(pal.cardBg, pal.cardBorder, 18));
+        btnThemeToggle.setPadding(dp(12), 0, dp(12), 0);
+        btnThemeToggle.setOnClickListener(v -> toggleThemeLive());
+        header.addView(btnThemeToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        root.addView(header, hdrLp);
 
         // Card 0: 3-Way Translation Mode Selector
         LinearLayout modeCard = card(root);
+        sectionEyebrow(modeCard, "Engine");
         heading(modeCard, "Translation Mode");
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -298,15 +539,13 @@ public final class MainActivity extends Activity {
         // Card 1A: Vision AI
         LinearLayout aiCard = card(root);
         visionCard = aiCard;
-        heading(aiCard, "Vision AI Engine (API Key)");
+        sectionEyebrow(aiCard, "Cloud Vision (BYO Key)");
+        heading(aiCard, "Vision AI Engine");
         label(aiCard, "Provider");
-        spProvider = new Spinner(this);
-        spProvider.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
-        spProvider.setAdapter(makeAdapter(new String[]{
+        spProvider = styledSpinner(aiCard, new String[]{
                 "Gemini Native (Recommended)",
                 "OpenAI-Compatible (GPT-4o / OpenRouter / Groq)"
-        }));
-        aiCard.addView(spProvider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        });
 
         label(aiCard, "API Key (stored privately on device)");
         etApiKey = input(aiCard, "Paste your API key", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -321,23 +560,30 @@ public final class MainActivity extends Activity {
         aiCard.addView(baseWrap);
         baseUrlWrap = baseWrap;
 
-        Button btnTest = button(aiCard, "Test API Connection", 0xFF25293A, Color.WHITE);
+        Button btnTest = button(aiCard, "Test API Connection", pal.buttonMutedBg, pal.buttonMutedText);
         btnTest.setOnClickListener(v -> {
             saveValues();
             tvStatus.setText("Testing API key...");
+            tvStatus.setTextColor(pal.infoAccent);
             Executors.newSingleThreadExecutor().execute(() -> {
                 try {
                     String msg = VisionClient.testConnection(prefs);
-                    runOnUiThread(() -> tvStatus.setText("OK: " + msg));
+                    runOnUiThread(() -> {
+                        tvStatus.setText("OK: " + msg);
+                        tvStatus.setTextColor(pal.okText);
+                    });
                 } catch (Throwable t) {
-                    runOnUiThread(() -> tvStatus.setText("Error: " + t.getMessage()));
+                    runOnUiThread(() -> {
+                        tvStatus.setText("Error: " + t.getMessage());
+                        tvStatus.setTextColor(pal.statusAccent);
+                    });
                 }
             });
         });
 
         tvStatus = new TextView(this);
-        tvStatus.setText("Best accuracy for stylized vertical manga, furigana, SFX, and natural dialogue.");
-        tvStatus.setTextColor(0xFFFFB19C);
+        tvStatus.setText("Best accuracy for stylized vertical manga, furigana, SFX, Thai, Bengali, Tamil, Telugu, Russian/Ukrainian, and Arabic/Persian/Urdu.");
+        tvStatus.setTextColor(pal.statusAccent);
         tvStatus.setTextSize(12f);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -362,47 +608,43 @@ public final class MainActivity extends Activity {
         // Card 1B: Online Free (No Key)
         LinearLayout nkCard = card(root);
         nokeyCard = nkCard;
+        sectionEyebrow(nkCard, "Zero Setup");
         heading(nkCard, "Online Free Mode (No API Key)");
         TextView nkDesc = new TextView(this);
-        nkDesc.setText("• Runs bundled on-device ML Kit OCR (Japanese, Korean, Chinese Simplified/Traditional, and Latin comics).\n"
-                + "• Sends ONLY extracted text (~1 KB per page) to a free HTTPS translator — zero API key or account needed.\n"
-                + "• Note: Public endpoints may occasionally rate-limit. Thai and Russian OCR require Vision AI mode.");
-        nkDesc.setTextColor(0xFFBAC2D4);
+        nkDesc.setText("• Runs bundled on-device ML Kit OCR (Japanese, Korean, Chinese Simplified/Traditional, Devanagari Hindi/Marathi, and 15 Latin languages).\n"
+                + "• Sends ONLY extracted text (~1 KB per page) over HTTPS — no images uploaded, no API key required.\n"
+                + "• Note: Public translation endpoints may rate-limit under fast scrolling. Thai, Bengali, Tamil, Telugu, Russian/Ukrainian, and Arabic/Persian/Urdu OCR require Vision AI mode.");
+        nkDesc.setTextColor(pal.textBody);
         nkDesc.setTextSize(12.5f);
-        nkDesc.setLineSpacing(dp(2), 1.08f);
+        nkDesc.setLineSpacing(dp(2), 1.1f);
         nkCard.addView(nkDesc);
 
-        // Card 1C: 100% Offline AI (LiteRT-LM ~464-932 MB + ML Kit Translate fallback)
+        // Card 1C: 100% Offline AI
         LinearLayout offCard = card(root);
         offlineCard = offCard;
+        sectionEyebrow(offCard, "On-Device Privacy");
         heading(offCard, "100% Offline Natural AI");
 
         TextView offIntro = new TextView(this);
-        offIntro.setText("Zero API keys, zero internet after download, no Hugging Face login. Batches all bubbles on the page together so the local LLM produces natural, context-aware manga dialogue.");
-        offIntro.setTextColor(0xFFBAC2D4);
+        offIntro.setText("Zero API keys and zero internet after download. Bundled ML Kit OCR reads JP, KR, ZH, Devanagari (HI/MR), and 15 Latin languages; Qwen3 batches all bubbles for natural dialogue. Note: optional ML Kit Translate fallback excludes Malayalam, Punjabi, Odia, and Nepali (use Qwen3, Online Free, or Vision AI for those).");
+        offIntro.setTextColor(pal.textBody);
         offIntro.setTextSize(12f);
-        offIntro.setLineSpacing(dp(2), 1.05f);
+        offIntro.setLineSpacing(dp(2), 1.08f);
         offCard.addView(offIntro);
 
         label(offCard, "Offline translation model");
-        spOfflineModel = new Spinner(this);
-        spOfflineModel.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
-        spOfflineModel.setAdapter(makeAdapter(OFFLINE_MODEL_LABELS));
-        offCard.addView(spOfflineModel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        spOfflineModel = styledSpinner(offCard, OFFLINE_MODEL_LABELS);
 
         LinearLayout backWrap = new LinearLayout(this);
         backWrap.setOrientation(LinearLayout.VERTICAL);
         label(backWrap, "Inference hardware");
-        spOfflineBackend = new Spinner(this);
-        spOfflineBackend.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
-        spOfflineBackend.setAdapter(makeAdapter(OFFLINE_BACKEND_LABELS));
-        backWrap.addView(spOfflineBackend, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        spOfflineBackend = styledSpinner(backWrap, OFFLINE_BACKEND_LABELS);
         offCard.addView(backWrap);
         backendWrap = backWrap;
 
         tvOfflineStatus = new TextView(this);
         tvOfflineStatus.setText("Checking local models...");
-        tvOfflineStatus.setTextColor(0xFFC7D2FE);
+        tvOfflineStatus.setTextColor(pal.infoAccent);
         tvOfflineStatus.setTextSize(12f);
         LinearLayout.LayoutParams osLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -412,15 +654,16 @@ public final class MainActivity extends Activity {
         pbOffline = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pbOffline.setMax(1000);
         pbOffline.setVisibility(View.GONE);
+        pbOffline.setProgressTintList(ColorStateList.valueOf(ACCENT_OFFLINE));
         LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
         pbLp.topMargin = dp(6);
         offCard.addView(pbOffline, pbLp);
 
-        btnDownloadModel = button(offCard, "Download Offline Model", 0xFF6366F1, Color.WHITE);
+        btnDownloadModel = button(offCard, "Download Offline Model", ACCENT_OFFLINE, Color.WHITE);
         btnDownloadModel.setOnClickListener(v -> onDownloadOrCancelModel());
 
-        btnDeleteModel = button(offCard, "Delete Downloaded Model", 0xFF322327, 0xFFFFB19C);
+        btnDeleteModel = button(offCard, "Delete Downloaded Model", pal.dangerBg, pal.dangerText);
         btnDeleteModel.setVisibility(View.GONE);
         btnDeleteModel.setOnClickListener(v -> {
             String modelId = currentSelectedOfflineModelId();
@@ -432,12 +675,15 @@ public final class MainActivity extends Activity {
         label(offCard, "Fast offline fallback packs (~30 MB/language — optional)");
         tvMlKitPacks = new TextView(this);
         tvMlKitPacks.setText("Installed packs: checking...");
-        tvMlKitPacks.setTextColor(0xFF98A0B5);
+        tvMlKitPacks.setTextColor(pal.textSecondary);
         tvMlKitPacks.setTextSize(11.5f);
         offCard.addView(tvMlKitPacks);
 
-        btnDownloadMlKit = button(offCard, "Download ML Kit Fallback Packs", 0xFF25293A, Color.WHITE);
+        btnDownloadMlKit = button(offCard, "Download ML Kit Fallback Packs", pal.buttonMutedBg, pal.buttonMutedText);
         btnDownloadMlKit.setOnClickListener(v -> downloadMlKitFallbackPacks());
+
+        Button btnTestOffline = button(offCard, "Test Offline Translation", pal.buttonMutedBg, pal.buttonMutedText);
+        btnTestOffline.setOnClickListener(v -> runOfflineSelfTest());
 
         spOfflineModel.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -447,31 +693,45 @@ public final class MainActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        // Card 2: Languages & Style
+        // Card 2: Languages & Display
         LinearLayout langCard = card(root);
-        heading(langCard, "Manga & Comic Source Languages");
+        sectionEyebrow(langCard, "Languages & Display");
+        heading(langCard, "Source Languages & Bubbles");
 
         LinearLayout presets = new LinearLayout(this);
         presets.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams presetRowLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        presetRowLp.bottomMargin = dp(6);
+        presetRowLp.bottomMargin = dp(8);
 
-        Button btnEastAsian = makeMiniChip("East Asian (JP/KR/ZH)", 0xFF25293A);
+        Button btnJpOnly = makeMiniChip("JP Only");
+        btnJpOnly.setPadding(dp(6), 0, dp(6), 0);
+        btnJpOnly.setOnClickListener(v -> {
+            for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
+                CheckBox cb = langChecks.get(sl.code);
+                if (cb != null) cb.setChecked("ja".equals(sl.code));
+            }
+        });
+        Button btnEastAsian = makeMiniChip("East Asian (4)");
+        btnEastAsian.setPadding(dp(6), 0, dp(6), 0);
         btnEastAsian.setOnClickListener(v -> {
             for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
                 CheckBox cb = langChecks.get(sl.code);
                 if (cb != null) cb.setChecked(sl.defaultEnabled);
             }
         });
-        Button btnAllLangs = makeMiniChip("Select All (12)", 0xFF25293A);
+        Button btnAllLangs = makeMiniChip("All (30)");
+        btnAllLangs.setPadding(dp(6), 0, dp(6), 0);
         btnAllLangs.setOnClickListener(v -> {
             for (CheckBox cb : langChecks.values()) cb.setChecked(true);
         });
-        LinearLayout.LayoutParams chipLp1 = new LinearLayout.LayoutParams(0, dp(34), 1.3f);
+        LinearLayout.LayoutParams chipLp0 = new LinearLayout.LayoutParams(0, dp(36), 0.9f);
+        chipLp0.rightMargin = dp(6);
+        LinearLayout.LayoutParams chipLp1 = new LinearLayout.LayoutParams(0, dp(36), 1.3f);
         chipLp1.rightMargin = dp(6);
+        presets.addView(btnJpOnly, chipLp0);
         presets.addView(btnEastAsian, chipLp1);
-        presets.addView(btnAllLangs, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        presets.addView(btnAllLangs, new LinearLayout.LayoutParams(0, dp(36), 0.9f));
         langCard.addView(presets, presetRowLp);
 
         langChecks.clear();
@@ -491,82 +751,155 @@ public final class MainActivity extends Activity {
         }
 
         label(langCard, "Translate into");
-        spTarget = new Spinner(this);
-        spTarget.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
-        spTarget.setAdapter(makeAdapter(TARGET_LANGS));
-        langCard.addView(spTarget, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        spTarget = styledSpinner(langCard, TARGET_LANGS);
 
         label(langCard, "Capture sharpness (lower = faster)");
-        spQuality = new Spinner(this);
-        spQuality.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
-        spQuality.setAdapter(makeAdapter(QUALITIES));
-        langCard.addView(spQuality, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        spQuality = styledSpinner(langCard, QUALITIES);
 
-        cbDark = makeCheck("Dark speech bubbles (better for AMOLED / night reading)");
+        cbDark = makeCheck("Dark speech bubbles (AMOLED / night reading)");
         LinearLayout.LayoutParams darkLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         darkLp.topMargin = dp(8);
         langCard.addView(cbDark, darkLp);
 
-        // Card 3: Auto-Translate on Scroll
+        // Card 3: Auto-Translate & Scroll
         LinearLayout autoCard = card(root);
+        sectionEyebrow(autoCard, "Reader Controls");
         heading(autoCard, "Auto-Translate While Scrolling");
         cbAutoScroll = makeCheck("Enable auto-scroll (touches pass through bubbles)");
         autoCard.addView(cbAutoScroll);
 
         label(autoCard, "Wait after you stop scrolling before translating");
-        spSettle = new Spinner(this);
-        spSettle.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
-        spSettle.setAdapter(makeAdapter(SETTLE_LABELS));
-        autoCard.addView(spSettle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        spSettle = styledSpinner(autoCard, SETTLE_LABELS);
 
         label(autoCard, "Scroll detection sensitivity");
-        spSens = new Spinner(this);
-        spSens.setBackground(roundBox(0xFF10131B, 0x22FFFFFF, 10));
-        spSens.setAdapter(makeAdapter(SENS_LABELS));
-        autoCard.addView(spSens, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+        spSens = styledSpinner(autoCard, SENS_LABELS);
 
         TextView autoHint = new TextView(this);
         autoHint.setText("Only translates once scrolling stops. Caches the past 20 pages in RAM for instant scroll-back across all 3 modes.");
-        autoHint.setTextColor(0xFF8C94AA);
+        autoHint.setTextColor(pal.textSecondary);
         autoHint.setTextSize(11.5f);
+        autoHint.setLineSpacing(dp(1.5f), 1.05f);
         LinearLayout.LayoutParams ahLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ahLp.topMargin = dp(6);
+        ahLp.topMargin = dp(8);
         autoCard.addView(autoHint, ahLp);
 
-        // Card 4: Permissions & Launch
+        // Card 4: Permissions & Prominent Disclosure (Google Play compliant)
         LinearLayout runCard = card(root);
-        heading(runCard, "Overlay Permissions & Start");
-        tvPermOverlay = new TextView(this);
-        tvPermOverlay.setTextSize(13f);
-        runCard.addView(tvPermOverlay);
+        sectionEyebrow(runCard, "Setup & Launch");
+        heading(runCard, "Permissions & Start");
 
-        Button btnSave = button(runCard, "Save Settings", 0xFF25293A, Color.WHITE);
+        tvPermOverlayBadge = new TextView(this);
+        permissionRow(runCard,
+                "Display over other apps",
+                "Draws translated bubbles above your reader",
+                tvPermOverlayBadge,
+                () -> {
+                    if (!Settings.canDrawOverlays(this)) {
+                        startActivityForResult(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:" + getPackageName())), REQ_OVERLAY);
+                    }
+                });
+
+        tvPermNotifBadge = new TextView(this);
+        permissionRow(runCard,
+                "Notifications (Android 13+)",
+                "Shows ongoing overlay status & Stop button",
+                tvPermNotifBadge,
+                () -> {
+                    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+                    }
+                });
+
+        Button btnSave = button(runCard, "Save Settings", pal.buttonMutedBg, pal.buttonMutedText);
         btnSave.setOnClickListener(v -> {
             saveValues();
             Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show();
         });
 
-        btnStart = button(runCard, "Start Floating Overlay", 0xFFFB542B, Color.WHITE);
-        btnStart.setOnClickListener(v -> startFlow());
+        btnStart = button(runCard, "Start Floating Overlay", ACCENT_VISION, Color.WHITE);
+        btnStart.setOnClickListener(v -> startFlowWithDisclosure());
 
-        btnStop = button(runCard, "Stop Overlay", 0xFF322327, 0xFFFFB19C);
+        btnStop = button(runCard, "Stop Overlay", pal.dangerBg, pal.dangerText);
         btnStop.setOnClickListener(v -> {
             stopService(new Intent(this, OverlayService.class));
             updateStateUi();
         });
 
         TextView tip = new TextView(this);
-        tip.setText("Tip: Green 文A = Always translating (swipe through bubbles freely; tap bubble = translate now; long-press = Pause / Menu / Stop).");
-        tip.setTextColor(0xFF8C94AA);
-        tip.setTextSize(12f);
+        tip.setText("Green 文A = Always translating (swipe through bubbles freely; tap = translate now; long-press = Quick Menu with Light/Night toggle & Stop).");
+        tip.setTextColor(pal.textSecondary);
+        tip.setTextSize(11.5f);
+        tip.setLineSpacing(dp(1.5f), 1.06f);
         LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tipLp.topMargin = dp(10);
         runCard.addView(tip, tipLp);
 
+        // Card 5: Play Store Transparency — Privacy Policy, Data Safety & Licenses
+        LinearLayout legalCard = card(root);
+        sectionEyebrow(legalCard, "Trust & Transparency");
+        heading(legalCard, "About & Privacy");
+
+        LinearLayout legalRow = new LinearLayout(this);
+        legalRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button btnPrivacy = makeMiniChip("Privacy Policy");
+        btnPrivacy.setOnClickListener(v -> showInfoDialog("Privacy Policy",
+                "• Screen frames are captured ONLY after you start the overlay and approve Android's prompt.\n\n"
+                        + "• Frames live temporarily in RAM and are NEVER recorded, saved, or sent to any developer server.\n\n"
+                        + "• Offline AI runs 100% on-device after downloading public Apache 2.0 models.\n\n"
+                        + "• Online Free sends only extracted text strings (never images) over HTTPS.\n\n"
+                        + "• Vision AI sends downscaled images directly to your chosen provider using your own key (stored locally with allowBackup=false).\n\n"
+                        + "• No ads, no analytics, no accounts.\n\n"
+                        + "Full policy:\ngithub.com/PunitPitaliya/manga-translate-overlay/blob/main/PRIVACY_POLICY.md"));
+        Button btnDataSafety = makeMiniChip("Data Safety");
+        btnDataSafety.setOnClickListener(v -> showInfoDialog("Permissions & Data Safety",
+                "Permissions requested:\n"
+                        + "• SYSTEM_ALERT_WINDOW — draws the floating bubble and translated text overlays.\n"
+                        + "• FOREGROUND_SERVICE_MEDIA_PROJECTION — reads the current screen frame in RAM while reading.\n"
+                        + "• INTERNET — used for user-chosen API calls and one-time offline model downloads.\n"
+                        + "• POST_NOTIFICATIONS — ongoing status bar notification with a Stop button.\n\n"
+                        + "Protected (FLAG_SECURE) screens are automatically skipped. You can stop capture or delete downloaded models anytime."));
+        Button btnLicenses = makeMiniChip("Licenses");
+        btnLicenses.setOnClickListener(v -> showInfoDialog("Open-Source & SDK Attribution",
+                "• Google AI Edge LiteRT-LM (Apache 2.0)\n"
+                        + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
+                        + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n"
+                        + "  Note: ML Kit Translate fallback does not support Malayalam, Punjabi, Odia, or Nepali.\n\n"
+                        + "Manga Translate Overlay v2.2.0\n"
+                        + "No tracking or advertising SDKs bundled."));
+
+        LinearLayout.LayoutParams lLp1 = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        lLp1.rightMargin = dp(6);
+        LinearLayout.LayoutParams lLp2 = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        lLp2.rightMargin = dp(6);
+        legalRow.addView(btnPrivacy, lLp1);
+        legalRow.addView(btnDataSafety, lLp2);
+        legalRow.addView(btnLicenses, new LinearLayout.LayoutParams(0, dp(36), 0.9f));
+        legalCard.addView(legalRow);
+
+        TextView footer = new TextView(this);
+        footer.setText("No ads • No developer servers • Local key storage (allowBackup=false)");
+        footer.setTextColor(pal.textSecondary);
+        footer.setTextSize(11f);
+        footer.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fLp.topMargin = dp(8);
+        legalCard.addView(footer, fLp);
+
         setContentView(sv);
+    }
+
+    private void showInfoDialog(String title, String body) {
+        new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(title)
+                .setMessage(body)
+                .setPositiveButton("Close", null)
+                .show();
     }
 
     private String currentSelectedOfflineModelId() {
@@ -580,9 +913,14 @@ public final class MainActivity extends Activity {
         boolean isNoKey = AppPrefs.MODE_NOKEY.equals(selectedMode);
         boolean isOffline = AppPrefs.MODE_OFFLINE.equals(selectedMode);
 
-        btnModeVision.setBackground(roundBox(isVision ? 0xFFFB542B : 0xFF25293A, 0, 10));
-        btnModeNoKey.setBackground(roundBox(isNoKey ? 0xFF0E9F6E : 0xFF25293A, 0, 10));
-        btnModeOffline.setBackground(roundBox(isOffline ? 0xFF6366F1 : 0xFF25293A, 0, 10));
+        btnModeVision.setBackground(roundBox(isVision ? ACCENT_VISION : pal.buttonMutedBg, 0, 12));
+        btnModeVision.setTextColor(isVision ? Color.WHITE : pal.buttonMutedText);
+
+        btnModeNoKey.setBackground(roundBox(isNoKey ? ACCENT_NOKEY : pal.buttonMutedBg, 0, 12));
+        btnModeNoKey.setTextColor(isNoKey ? Color.WHITE : pal.buttonMutedText);
+
+        btnModeOffline.setBackground(roundBox(isOffline ? ACCENT_OFFLINE : pal.buttonMutedBg, 0, 12));
+        btnModeOffline.setTextColor(isOffline ? Color.WHITE : pal.buttonMutedText);
 
         visionCard.setVisibility(isVision ? View.VISIBLE : View.GONE);
         nokeyCard.setVisibility(isNoKey ? View.VISIBLE : View.GONE);
@@ -597,6 +935,7 @@ public final class MainActivity extends Activity {
 
         if (isMlKitOnly) {
             tvOfflineStatus.setText("Uses lightweight ML Kit Translate packs (~30 MB each). Fast & offline, more literal than Qwen3.");
+            tvOfflineStatus.setTextColor(pal.infoAccent);
             btnDownloadModel.setVisibility(View.GONE);
             btnDeleteModel.setVisibility(View.GONE);
             pbOffline.setVisibility(View.GONE);
@@ -608,7 +947,7 @@ public final class MainActivity extends Activity {
                 pbOffline.setVisibility(View.GONE);
                 if (ready) {
                     tvOfflineStatus.setText("Ready offline ✓ — " + spec.displayName + " (" + spec.sizeLabel() + ", SHA-256 verified)");
-                    tvOfflineStatus.setTextColor(0xFF7EE2B8);
+                    tvOfflineStatus.setTextColor(pal.okText);
                     btnDownloadModel.setText("Downloaded (" + spec.sizeLabel() + ")");
                     btnDownloadModel.setEnabled(false);
                     btnDeleteModel.setVisibility(View.VISIBLE);
@@ -618,7 +957,7 @@ public final class MainActivity extends Activity {
                     tvOfflineStatus.setText(partialMb > 0
                             ? "Paused at " + partialMb + " MB / " + spec.sizeLabel() + " — tap Resume to finish."
                             : "Not downloaded yet (" + spec.sizeLabel() + " one-time download, resumable, no login).");
-                    tvOfflineStatus.setTextColor(0xFFC7D2FE);
+                    tvOfflineStatus.setTextColor(pal.infoAccent);
                     btnDownloadModel.setText(partialMb > 0 ? "Resume Download (" + spec.sizeLabel() + ")" : "Download Model (" + spec.sizeLabel() + ")");
                     btnDownloadModel.setEnabled(true);
                     btnDeleteModel.setVisibility(partialMb > 0 ? View.VISIBLE : View.GONE);
@@ -652,14 +991,16 @@ public final class MainActivity extends Activity {
 
         isDownloadingModel = true;
         downloadCancel.set(false);
+        lastProgressPermille = 0;
+        lastProgressText = "Connecting to Hugging Face...";
         spOfflineModel.setEnabled(false);
         pbOffline.setVisibility(View.VISIBLE);
         pbOffline.setProgress(0);
         btnDownloadModel.setText("Pause / Cancel Download");
         btnDownloadModel.setEnabled(true);
         btnDeleteModel.setVisibility(View.GONE);
-        tvOfflineStatus.setText("Connecting to Hugging Face...");
-        tvOfflineStatus.setTextColor(0xFFC7D2FE);
+        tvOfflineStatus.setText(lastProgressText);
+        tvOfflineStatus.setTextColor(pal.infoAccent);
 
         new Thread(() -> OfflineModelManager.download(getApplicationContext(), spec, downloadCancel,
                 new OfflineModelManager.DownloadListener() {
@@ -668,9 +1009,12 @@ public final class MainActivity extends Activity {
                         int permille = totalBytes > 0 ? (int) Math.min(1000L, (downloadedBytes * 1000L) / totalBytes) : 0;
                         String mbDone = String.format(Locale.US, "%.1f", downloadedBytes / (1024.0 * 1024.0));
                         String mbTot = String.format(Locale.US, "%.0f", totalBytes / (1024.0 * 1024.0));
+                        String msg = status + " " + mbDone + " / " + mbTot + " MB (" + (permille / 10) + "%)";
+                        lastProgressPermille = permille;
+                        lastProgressText = msg;
                         runOnUiThread(() -> {
                             pbOffline.setProgress(permille);
-                            tvOfflineStatus.setText(status + " " + mbDone + " / " + mbTot + " MB (" + (permille / 10) + "%)");
+                            tvOfflineStatus.setText(msg);
                         });
                     }
 
@@ -691,7 +1035,7 @@ public final class MainActivity extends Activity {
                             spOfflineModel.setEnabled(true);
                             refreshOfflineStatus();
                             tvOfflineStatus.setText(message);
-                            tvOfflineStatus.setTextColor(0xFFFFB19C);
+                            tvOfflineStatus.setTextColor(pal.statusAccent);
                         });
                     }
                 }), "ModelDownloader").start();
@@ -727,13 +1071,62 @@ public final class MainActivity extends Activity {
         }, "MlKitDownloader").start();
     }
 
-    private Button makeMiniChip(String text, int fill) {
+    private void runOfflineSelfTest() {
+        saveValues();
+        String modelId = currentSelectedOfflineModelId();
+        String backendPref = prefs.getOfflineBackend();
+        String tgtLang = prefs.getTargetLang();
+        tvOfflineStatus.setText("Running offline self-test...");
+        tvOfflineStatus.setTextColor(pal.infoAccent);
+
+        new Thread(() -> {
+            long t0 = System.currentTimeMillis();
+            LocalLlmTranslator tester = null;
+            MlKitTranslator mlTester = new MlKitTranslator();
+            try {
+                List<MangaBlock> sample = Collections.singletonList(
+                        new MangaBlock(100, 100, 220, 400, "大丈夫？今すぐ行こう！", "", "ja", "bubble", 0, 0));
+                if (!AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId) && OfflineModelManager.isDownloaded(getApplicationContext(), modelId)) {
+                    tester = new LocalLlmTranslator(getApplicationContext());
+                    LocalLlmTranslator.TranslationResult res = tester.translateBlocks(
+                            sample, modelId, backendPref, tgtLang, mlTester,
+                            msg -> runOnUiThread(() -> tvOfflineStatus.setText(msg)));
+                    long ms = System.currentTimeMillis() - t0;
+                    String out = res.blocks.get(0).text;
+                    runOnUiThread(() -> {
+                        tvOfflineStatus.setText("OK [" + res.label + ", " + String.format(Locale.US, "%.1fs", ms / 1000f) + "]: " + out);
+                        tvOfflineStatus.setTextColor(pal.okText);
+                    });
+                } else {
+                    List<MangaBlock> res = mlTester.translateBlocks(sample, tgtLang);
+                    long ms = System.currentTimeMillis() - t0;
+                    String out = res.get(0).text;
+                    runOnUiThread(() -> {
+                        tvOfflineStatus.setText("OK [ML Kit, " + ms + "ms]: " + out);
+                        tvOfflineStatus.setTextColor(pal.okText);
+                    });
+                }
+            } catch (Throwable t) {
+                String msg = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                runOnUiThread(() -> {
+                    tvOfflineStatus.setText("Test failed: " + msg);
+                    tvOfflineStatus.setTextColor(pal.statusAccent);
+                });
+            } finally {
+                if (tester != null) tester.shutdown();
+                mlTester.close();
+            }
+        }, "OfflineSelfTest").start();
+    }
+
+    private Button makeMiniChip(String text) {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(pal.buttonMutedText);
         b.setTextSize(11.5f);
-        b.setBackground(roundBox(fill, 0x22FFFFFF, 8));
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(roundBox(pal.buttonMutedBg, pal.cardBorder, 10));
         b.setPadding(dp(8), 0, dp(8), 0);
         return b;
     }
@@ -741,8 +1134,14 @@ public final class MainActivity extends Activity {
     private CheckBox makeCheck(String text) {
         CheckBox cb = new CheckBox(this);
         cb.setText(text);
-        cb.setTextColor(Color.WHITE);
+        cb.setTextColor(pal.textPrimary);
         cb.setTextSize(12.5f);
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_checked},
+                new int[]{}
+        };
+        int[] colors = new int[]{ACCENT_VISION, pal.checkboxTint};
+        cb.setButtonTintList(new ColorStateList(states, colors));
         return cb;
     }
 
@@ -751,15 +1150,15 @@ public final class MainActivity extends Activity {
             @Override
             public View getView(int pos, View convertView, ViewGroup parent) {
                 TextView tv = (TextView) super.getView(pos, convertView, parent);
-                tv.setTextColor(Color.WHITE);
+                tv.setTextColor(pal.textPrimary);
                 tv.setPadding(dp(10), 0, dp(10), 0);
                 return tv;
             }
             @Override
             public View getDropDownView(int pos, View convertView, ViewGroup parent) {
                 TextView tv = (TextView) super.getDropDownView(pos, convertView, parent);
-                tv.setBackgroundColor(0xFF181B25);
-                tv.setTextColor(Color.WHITE);
+                tv.setBackgroundColor(pal.dropdownBg);
+                tv.setTextColor(pal.textPrimary);
                 tv.setPadding(dp(14), dp(12), dp(14), dp(12));
                 return tv;
             }
@@ -854,17 +1253,23 @@ public final class MainActivity extends Activity {
 
     private void updateStateUi() {
         boolean hasOverlay = Settings.canDrawOverlays(this);
-        tvPermOverlay.setText(hasOverlay
-                ? "Display over other apps: GRANTED"
-                : "Display over other apps: REQUIRED (tap Start to grant)");
-        tvPermOverlay.setTextColor(hasOverlay ? 0xFF7EE2B8 : 0xFFFFB19C);
+        tvPermOverlayBadge.setText(hasOverlay ? "GRANTED ✓" : "GRANT");
+        tvPermOverlayBadge.setTextColor(hasOverlay ? pal.okText : pal.dangerText);
+        tvPermOverlayBadge.setBackground(roundBox(hasOverlay ? (pal.isNight ? 0x2610B981 : 0x1E059669) : pal.dangerBg, 0, 8));
+
+        boolean hasNotif = Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        tvPermNotifBadge.setText(hasNotif ? "GRANTED ✓" : "ALLOW");
+        tvPermNotifBadge.setTextColor(hasNotif ? pal.okText : pal.infoAccent);
+        tvPermNotifBadge.setBackground(roundBox(hasNotif ? (pal.isNight ? 0x2610B981 : 0x1E059669) : pal.buttonMutedBg, 0, 8));
 
         boolean active = OverlayService.isRunning();
         btnStart.setText(active ? "Restart Overlay Capture" : "Start Floating Overlay");
         btnStop.setVisibility(active ? View.VISIBLE : View.GONE);
     }
 
-    private void startFlow() {
+    /** Google Play Prominent Disclosure before requesting MediaProjection screen capture. */
+    private void startFlowWithDisclosure() {
         saveValues();
         if (AppPrefs.MODE_VISION.equals(selectedMode) && prefs.getApiKey().isEmpty()) {
             Toast.makeText(this, "Enter your Vision AI API key — or switch to Online Free / Offline AI.", Toast.LENGTH_LONG).show();
@@ -886,7 +1291,20 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
             return;
         }
-        requestScreenCapture();
+        showCaptureDisclosure();
+    }
+
+    private void showCaptureDisclosure() {
+        new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle("Screen Capture Disclosure")
+                .setMessage("Manga Translate reads the visible screen temporarily in memory (RAM) only to detect comic text and overlay translations.\n\n"
+                        + "• No screenshots or recordings are saved or sent to any developer server.\n"
+                        + "• Protected (FLAG_SECURE) screens are skipped automatically.\n"
+                        + "• Stop anytime from the notification bar or floating menu.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Continue", (d, w) -> requestScreenCapture())
+                .show();
     }
 
     private void requestScreenCapture() {
@@ -899,8 +1317,10 @@ public final class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        updateStateUi();
         if (requestCode == REQ_NOTIF) {
-            requestScreenCapture();
+            // Proceed even if notification permission was declined (service still runs on Android 14/15).
+            showCaptureDisclosure();
         }
     }
 
@@ -909,7 +1329,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_OVERLAY) {
             updateStateUi();
-            if (Settings.canDrawOverlays(this)) startFlow();
+            if (Settings.canDrawOverlays(this)) startFlowWithDisclosure();
             return;
         }
         if (requestCode == REQ_CAPTURE) {

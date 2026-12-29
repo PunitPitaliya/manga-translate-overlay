@@ -1,52 +1,65 @@
-# Manga Translate Overlay (Native Android 14 APK)
+# Manga Translate Overlay (Native Android 14/15 APK + Play Store AAB)
 
-Native Android floating overlay (`minSdk 26`, `targetSdk 34` / Android 14 compliant, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave `1.101.68`**, Mihon, Webtoon, Chrome, X, or any other Android app — **no `brave://extensions` or Brave Nightly needed**.
+Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.0.0`)
+## Direct Download (`v2.2.0`)
 
-- **Android 14 Floating Overlay APK (`58,068,524` bytes / ~55.4 MB):**
+- **Android 14/15 APK (`arm64-v8a`, `58,726,959` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
+  SHA-256: `4527d92bf09fa6fd32705e7122018a92c0c202e6ca1bc681de43262ddf25ba16`
+- **Google Play Store Bundle (`.aab`, `29,271,116` bytes):**
+  https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
+  SHA-256: `be667a29fb76b8a28a882eee16544b123e0af4cd175df3e0f443c4f3c5ca5c61`
+- **Privacy Policy (for Play Console listing):**
+  [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Brave Extension CRX3 (`1.102+` / Nightly):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.crx
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v1.4.0` using the same signing key (`29af0e93...e97b2`), preserving your saved API key and settings.
+Installs right over `v1.0.0–v2.0.0` using the same signing key (`29af0e93...e97b2`), preserving your saved API key and settings.
 
-## 3 Translation Modes (`v2.0.0`)
+## What's New in `v2.2.0`
 
-| Mode | Internet? | API Key? | Engine | Best For |
-| --- | --- | --- | --- | --- |
-| **1. Vision AI** | Yes (~150–300 KB image) | Free-tier key (Gemini / OpenAI-compatible) | Gemini `gemini-3.5-flash-lite` or OpenAI-compatible Vision | Highest accuracy on stylized vertical manga, furigana, hand-drawn SFX, Thai & Russian |
-| **2. Online Free** | Yes (~1 KB text only) | **None** | Bundled on-device **ML Kit OCR v2** + indexed HTTPS text batching | Zero key setup, tiny mobile data usage |
-| **3. Offline AI** | **No** (after one-time download) | **None** | Bundled **ML Kit OCR v2** + **LiteRT-LM `0.19.1`** (`Qwen3-1.7B` ~932 MB or `Qwen3-0.6B` ~328 MB) + optional **ML Kit Translate** (~30 MB/lang fallback) | **100% offline** natural, context-aware manga dialogue |
+### 1. Massive Language Expansion (30 Source × 52 Target) + Devanagari Offline OCR
+- **30 source languages** (up from 12): East Asian (`ja`, `ko`, `zh-CN`, `zh-TW`), English & European (`en`, `de`, `fr`, `es`, `it`, `pt`, `pl`, `tr`, `nl`, `sv`, `cs`), Southeast Asian (`th`, `id`, `vi`, `ms`, `tl`), Indian & South Asian (`hi`, `mr`, `bn`, `ta`, `te`, `ur`), and Slavic & Middle Eastern (`ru`, `uk`, `ar`, `fa`).
+- **52 target languages** (up from 18): English + 12 Indian languages (`Hindi`, `Bengali`, `Telugu`, `Marathi`, `Tamil`, `Gujarati`, `Kannada`, `Malayalam`, `Punjabi`, `Urdu`, `Odia`, `Nepali`), 9 East/SEA languages, 23 European languages, and 7 MENA/African/other languages (`Arabic`, `Persian`, `Hebrew`, `Swahili`, `Georgian`, `Icelandic`, `Welsh`).
+- **Bundled Devanagari OCR (`com.google.mlkit:text-recognition-devanagari:16.0.1`):** reads **Hindi & Marathi** comics completely offline alongside Japanese, Korean, Chinese (Simplified/Traditional), and 15 Latin languages (21 of 30 source languages offline).
+- **New `JP Only` preset chip** alongside `East Asian (4)` and `All (30)` for 2–3× faster Japanese-only offline OCR.
+- Clear error message in **Offline AI / Online Free** modes if only Vision-AI-only scripts are selected.
 
-### How Offline AI Sounds More Natural
-- Batches **every speech bubble on the page together** into a single numbered prompt (`[1] ...`, `[2] ...`) so `Qwen3-1.7B` (`932 MB`, Apache 2.0, `gated=False`) or `Qwen3-0.6B` (`328 MB`, fast/low-RAM) sees surrounding dialogue for tone, pronouns, and slang.
-- Disables Qwen3 chain-of-thought (`ThinkingConfig(false)` + `enable_thinking=false`) and strips any stray `<think>` tags for low latency.
-- Resumable in-app downloader (`HTTP Range` + `.part` file + full **SHA-256 verification** + rotation-safe `configChanges`) with **GPU → CPU(4) auto-fallback** and **no Hugging Face login required**.
-- Collapses vertical CJK/Kana/Hangul OCR line breaks (`何\nを\nし\nて` → `何をして`) and runs **page-level script voting** so pure-Kanji bubbles on Japanese pages stay tagged `ja`.
-- Falls back cleanly per bubble to **ML Kit Translate** (~30 MB/lang) if a line index is missing or before the LLM is downloaded.
+### 2. Light Mode & Night Mode
+- Full cohesive **Light Mode** and **Night Mode** palettes (`ThemePalette`, WCAG contrast-checked) covering the entire setup UI, system status/navigation bars + light/dark icons, chevron-styled dropdowns, tinted checkboxes, floating **Quick Menu**, and overlay control bar/status pills.
+- Toggle anytime from the header **`☀ Light` / `🌙 Night`** pill or **live while reading** via the floating bubble Quick Menu (`Switch to Light/Night Mode`).
 
-*Note: On-device ML Kit OCR v2 supports Japanese, Korean, Chinese (Simplified & Traditional), and Latin (`fr`, `es`, `it`, `pt`, `id`, `vi`); **Thai** and **Russian** OCR require **Vision AI** mode. ML Kit Translate fallback does not include **Malayalam** (use Qwen3 Offline AI, Online Free, or Vision AI).*
+### 3. Google Play Store UI & Compliance Readiness
+- Modern Material-inspired card layout with rounded **`文A`** brand badge, version chip, edge-to-edge safe `WindowInsets` (`statusBars` + `navigationBars` + `displayCutout`), and **`targetSdk 35`**.
+- Interactive **Permissions & Start** card with live `GRANTED ✓` / `GRANT` / `ALLOW` status chips.
+- Prominent **`MediaProjection` Screen Capture Disclosure** dialog before capture starts (explains RAM-only processing, zero recording, `FLAG_SECURE` skip).
+- **About & Privacy** card with 1-tap dialogs for **Privacy Policy**, **Data Safety & Permissions**, and **Open-Source Licenses** (Apache 2.0 attribution for Qwen3 & LiteRT-LM, Google ML Kit Terms).
+- Generates signed **`.aab` (Android App Bundle)** alongside the `.apk` via `build.sh`.
 
-## Kept from `v1.0.0–v1.4.0`
+### 4. Critical Offline Mode Fixes
+- **High-resolution OCR capture (`2200px`):** stops squashing `1080×2400` portrait screenshots down to `576px` wide in **Offline AI** / **Online Free** modes so small manga glyphs stay sharp above ML Kit's minimum size (Vision AI keeps your `1024/1280/1600px` setting for fast uploads).
+- **LiteRT-LM text-only fix:** leaves `maxNumImages = null` (unset instead of `0`), ensures `litertlm_cache/` exists, emits a toast during first-time model loading (~10–20s), and adds an **unnumbered exact-line-count fallback** in `OfflineTextParser`.
+- **No silent failures or raw-text caching:** `OcrEngine` now propagates real OCR errors instead of returning empty pages, `LocalLlmTranslator` throws a clear error instead of painting/caching raw untranslated text when parsing fails, and `OverlayService` logs (`MangaTranslate`) + displays throttled error toasts on auto-scroll.
+- **In-app `Test Offline Translation` button:** tests your downloaded `Qwen3` model or `ML Kit` packs in 1 tap, displaying the translated sample, active backend (`GPU`/`CPU`), latency, or exact error.
 
-- **Exact full-screen alignment:** `layoutInDisplayCutoutMode = ALWAYS` (API 30+; `SHORT_EDGES` API 28–29), `setFitInsetsTypes(0)`, exact `MediaProjection` bounds mapping, and `lastOx`/`lastOy` origin re-check on draw.
-- **Seamless opaque color matching (`ColorSampler`):** perimeter-ring median color sampling with **100% opaque fills**, high-contrast ink (`#111319` / `#F8F9FC`), and shape-adaptive corners (`bubble` / `box` / `sfx`) across **all 3 modes**.
-- **Shifted 20-page instant scroll-back cache (`PageCache`):** exact SHA-256 + `24×40` perceptual matching (`dy = -2..+2` rows, `MAD ≤ 8.5`) scoped by active engine mode, restoring bubbles immediately on settle without waiting out the `900ms` timer.
-- **Zero screen pausing & always translating:** all capture, OCR, bitmap, JPEG-88, and cache work runs off the UI thread (`HandlerThread("CaptureWorker")` + dedicated executors) with `maxImages=3`, static-screen `lastCleanScaled` fallback, one persistent `FLAG_NOT_TOUCHABLE` overlay, auto-retry on `429`/transient failures, and `FLAG_SECURE` black-frame skipping.
-- **12 source comic languages + 18 target languages:** `ja`, `ko`, `zh-CN`, `zh-TW`, `fr`, `es`, `it`, `pt`, `th`, `id`, `vi`, `ru` with `East Asian` / `Select All (12)` presets and dynamic language badge chips on bubble peek.
+## 3 Translation Modes
 
-## Install & Setup
+| Mode | Internet? | API Key? | Engine |
+| --- | --- | --- | --- |
+| **Vision AI** | Yes (~150–300 KB image) | Free-tier key (Gemini / OpenAI-compatible) | `gemini-3.5-flash-lite` or OpenAI-compatible Vision |
+| **Online Free** | Yes (~1 KB text only) | None | Bundled **ML Kit OCR v2** + indexed HTTPS text batching |
+| **Offline AI** | **No** (after download) | None | Bundled **ML Kit OCR v2** + **LiteRT-LM `0.19.1`** (`Qwen3 1.7B` 932 MB / `Qwen3 0.6B` 328 MB) + optional **ML Kit Translate** (~30 MB/lang fallback) |
 
-1. Download and install `downloads/manga-translate-overlay.apk` (allow *Install unknown apps* if prompted).
-2. Open **Manga Translate** and pick a mode:
-   - **Vision AI:** paste a Gemini key (free tier at https://aistudio.google.com/apikey) or OpenAI-compatible key.
-   - **Online Free:** tap **Start Floating Overlay** right away — no key needed.
-   - **Offline AI:** tap **Download Model** for `Qwen3 1.7B Natural (932 MB)` (or `Qwen3 0.6B Fast (328 MB)` / **ML Kit Fallback Packs ~30 MB/lang**), then start!
-3. Grant **Display over other apps**, **Notifications**, and screen capture (**Entire screen** or **Brave**).
-4. Open **Brave** (or any manga app) and start scrolling — green **`文A`** keeps translating automatically. Single-tap forces an instant scan; long-press opens the menu (Pause/Resume, Show Original, Light/Dark Bubbles, Settings, Stop).
+*Script & Pack Limitations:*
+- *Bundled ML Kit OCR v2 supports **21 of 30 source languages** offline: Japanese, Korean, Chinese (Simplified & Traditional), Devanagari (`Hindi`, `Marathi`), and 15 Latin languages (`en`, `de`, `fr`, `es`, `it`, `pt`, `pl`, `tr`, `nl`, `sv`, `cs`, `id`, `vi`, `ms`, `tl`). The remaining 9 scripts (**Thai, Bengali, Tamil, Telugu, Urdu, Russian, Ukrainian, Arabic, Persian**) require **Vision AI** mode for OCR.*
+- *Optional ML Kit Translate fallback packs support 48 of the 52 target languages; **Malayalam, Punjabi, Odia, and Nepali** are not included in ML Kit Translate (use `Qwen3` Offline AI, Online Free, or Vision AI for those 4 targets).*
+
+## Retained Features (`v1.0.0–v2.0.0`)
+- **Cutout-aligned full-bleed overlay + 100% opaque `ColorSampler` fills** matching bubble background colors across all 3 modes.
+- **20-page shifted instant scroll-back cache (`PageCache.findByThumbShift`, `dy = -2..+2`)**, scoped per engine mode, plus off-UI-thread `CaptureWorker`, `FLAG_NOT_TOUCHABLE` touch pass-through, and `FLAG_SECURE` black-frame skip.
 
 ## Rebuild & Test
 
@@ -55,4 +68,4 @@ chmod +x build.sh
 KEYSTORE_PASS=yourpass ./build.sh
 ```
 
-Runs all **6 pure-JVM test suites** (`MangaJsonParserTest`, `ScrollDetectorTest`, `PageCacheTest`, `ColorSamplerTest`, `OfflineTextParserTest`, `FreeTranslateBatcherTest` — **112 assertions**) before running `gradle assembleRelease` and verifying signatures/metadata.
+Runs all **7 pure-JVM test suites** (`MangaJsonParserTest`, `ScrollDetectorTest`, `PageCacheTest`, `ColorSamplerTest`, `OfflineTextParserTest`, `FreeTranslateBatcherTest`, `ThemePaletteTest`) before building both `dist/manga-translate-overlay.apk` and `dist/manga-translate-overlay.aab`.

@@ -122,6 +122,28 @@ public final class OfflineTextParser {
         // Single-bubble convenience: if model skipped "[1]" on a 1-bubble page, take the cleaned reply directly.
         if (expectedCount == 1 && out[0] == null && !cleaned.isEmpty()) {
             out[0] = stripWrappingQuotes(cleaned.replaceAll("\\s+", " ").trim());
+            return out;
+        }
+
+        // Multi-bubble fallback: if the local LLM omitted [N] markers but returned the exact number of lines, map 1:1.
+        boolean anyParsed = false;
+        for (String v : out) {
+            if (v != null) { anyParsed = true; break; }
+        }
+        if (!anyParsed && expectedCount > 1) {
+            java.util.List<String> nonEmpty = new java.util.ArrayList<>();
+            for (String line : lines) {
+                String t = line.trim();
+                if (t.isEmpty()) continue;
+                String low = t.toLowerCase();
+                if (low.startsWith("here ") || low.startsWith("sure") || low.startsWith("translation")) continue;
+                nonEmpty.add(stripWrappingQuotes(t));
+            }
+            if (nonEmpty.size() == expectedCount) {
+                for (int i = 0; i < expectedCount; i++) {
+                    out[i] = nonEmpty.get(i);
+                }
+            }
         }
         return out;
     }
@@ -131,7 +153,7 @@ public final class OfflineTextParser {
         if (text == null || text.isEmpty()) {
             return (enabledSourceLangs != null && !enabledSourceLangs.isEmpty()) ? enabledSourceLangs.get(0) : "ja";
         }
-        int kana = 0, hangul = 0, cjk = 0, thai = 0, cyrillic = 0, latin = 0;
+        int kana = 0, hangul = 0, cjk = 0, devanagari = 0, bengali = 0, tamil = 0, telugu = 0, thai = 0, arabic = 0, cyrillic = 0, latin = 0;
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
             if ((ch >= 0x3040 && ch <= 0x30FF) || (ch >= 0x31F0 && ch <= 0x31FF)) {
@@ -140,8 +162,18 @@ public final class OfflineTextParser {
                 hangul++;
             } else if ((ch >= 0x4E00 && ch <= 0x9FFF) || (ch >= 0x3400 && ch <= 0x4DBF)) {
                 cjk++;
+            } else if (ch >= 0x0900 && ch <= 0x097F) {
+                devanagari++;
+            } else if (ch >= 0x0980 && ch <= 0x09FF) {
+                bengali++;
+            } else if (ch >= 0x0B80 && ch <= 0x0BFF) {
+                tamil++;
+            } else if (ch >= 0x0C00 && ch <= 0x0C7F) {
+                telugu++;
             } else if (ch >= 0x0E00 && ch <= 0x0E7F) {
                 thai++;
+            } else if (ch >= 0x0600 && ch <= 0x06FF) {
+                arabic++;
             } else if (ch >= 0x0400 && ch <= 0x04FF) {
                 cyrillic++;
             } else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= 0x00C0 && ch <= 0x024F) || (ch >= 0x1E00 && ch <= 0x1EFF)) {
@@ -158,17 +190,47 @@ public final class OfflineTextParser {
             }
             return "zh-CN";
         }
+        if (devanagari > 0) {
+            if (enabledSourceLangs != null && enabledSourceLangs.contains("mr") && !enabledSourceLangs.contains("hi")) return "mr";
+            return "hi";
+        }
+        if (bengali > 0) return "bn";
+        if (tamil > 0) return "ta";
+        if (telugu > 0) return "te";
         if (thai > 0) return "th";
-        if (cyrillic > 0) return "ru";
+        if (arabic > 0) {
+            if (enabledSourceLangs != null) {
+                if (enabledSourceLangs.contains("ur") && !enabledSourceLangs.contains("ar")) return "ur";
+                if (enabledSourceLangs.contains("fa") && !enabledSourceLangs.contains("ar")) return "fa";
+            }
+            return "ar";
+        }
+        if (cyrillic > 0) {
+            if (enabledSourceLangs != null && enabledSourceLangs.contains("uk") && !enabledSourceLangs.contains("ru")) return "uk";
+            return "ru";
+        }
         if (latin > 0 && enabledSourceLangs != null) {
             for (String code : enabledSourceLangs) {
-                if ("fr".equals(code) || "es".equals(code) || "it".equals(code)
-                        || "pt".equals(code) || "id".equals(code) || "vi".equals(code)) {
-                    return code;
-                }
+                if (isLatinSourceLang(code)) return code;
             }
         }
         return "auto";
+    }
+
+    public static boolean isLatinSourceLang(String code) {
+        if (code == null) return false;
+        switch (code) {
+            case "en": case "de": case "fr": case "es": case "it":
+            case "pt": case "pl": case "tr": case "nl": case "sv":
+            case "cs": case "id": case "vi": case "ms": case "tl":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    public static boolean isDevanagariSourceLang(String code) {
+        return "hi".equals(code) || "mr".equals(code);
     }
 
     /** Returns true if OCR text contains at least one real letter/ideograph (filters pure punctuation noise). */

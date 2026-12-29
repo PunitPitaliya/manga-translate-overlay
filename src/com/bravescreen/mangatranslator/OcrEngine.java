@@ -9,6 +9,7 @@ import com.google.mlkit.vision.text.Text;
 import com.google.mlkit.vision.text.TextRecognition;
 import com.google.mlkit.vision.text.TextRecognizer;
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions;
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions;
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
@@ -21,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Bundled on-device ML Kit Text Recognition v2 wrapper (100% offline, zero API key).
+ * Covers Japanese, Korean, Chinese (Hans/Hant), Devanagari (Hindi/Marathi), and 15 Latin languages.
  * Runs only the script recognizers needed for the user's selected languages, merges
  * overlapping detections preferring CJK/Kana/Hangul over Latin noise, and outputs
  * normalized [0..1000] MangaBlocks ready for color sampling and translation.
@@ -30,6 +32,7 @@ public final class OcrEngine {
     private TextRecognizer jaRecognizer;
     private TextRecognizer koRecognizer;
     private TextRecognizer zhRecognizer;
+    private TextRecognizer devanagariRecognizer;
 
     private synchronized TextRecognizer getLatin() {
         if (latinRecognizer == null) {
@@ -59,9 +62,16 @@ public final class OcrEngine {
         return zhRecognizer;
     }
 
+    private synchronized TextRecognizer getDevanagari() {
+        if (devanagariRecognizer == null) {
+            devanagariRecognizer = TextRecognition.getClient(new DevanagariTextRecognizerOptions.Builder().build());
+        }
+        return devanagariRecognizer;
+    }
+
     /**
      * Recognizes text blocks off the UI thread.
-     * Note: ML Kit v2 supports Japanese, Korean, Chinese (Hans/Hant), and Latin (FR/ES/IT/PT/ID/VI).
+     * Note: ML Kit v2 supports Japanese, Korean, Chinese (Hans/Hant), Devanagari (HI/MR), and Latin.
      */
     public List<MangaBlock> recognize(Bitmap bmp, List<String> enabledSourceLangs) throws Exception {
         if (bmp == null || bmp.isRecycled()) return new ArrayList<>();
@@ -70,55 +80,80 @@ public final class OcrEngine {
         if (w < 8 || h < 8) return new ArrayList<>();
 
         Set<String> scripts = chooseScripts(enabledSourceLangs);
-        InputImage image = InputImage.fromBitmap(bmp, 0);
+        if (scripts.isEmpty()) {
+            throw new IllegalStateException("Selected source languages require Vision AI mode for OCR (on-device ML Kit supports JP, KR, ZH, Devanagari HI/MR, and Latin).");
+        }
+        Bitmap ocrBmp = (bmp.getConfig() == Bitmap.Config.ARGB_8888)
+                ? bmp
+                : bmp.copy(Bitmap.Config.ARGB_8888, false);
+        boolean ownsCopy = (ocrBmp != bmp);
+        try {
+            InputImage image = InputImage.fromBitmap(ocrBmp, 0);
 
-        List<MangaBlock> candidates = new ArrayList<>();
-        for (String script : scripts) {
-            TextRecognizer rec;
-            switch (script) {
-                case "ja": rec = getJapanese(); break;
-                case "ko": rec = getKorean(); break;
-                case "zh": rec = getChinese(); break;
-                default: rec = getLatin(); break;
-            }
-            Text result;
-            try {
-                result = Tasks.await(rec.process(image), 12, TimeUnit.SECONDS);
-            } catch (Throwable t) {
-                continue;
-            }
-            if (result == null) continue;
-
-            for (Text.TextBlock tb : result.getTextBlocks()) {
-                Rect box = tb.getBoundingBox();
-                String raw = tb.getText();
-                if (box == null || raw == null) continue;
-                String cleaned = OfflineTextParser.normalizeOcrText(raw);
-                if (cleaned.length() < 1 || !OfflineTextParser.hasReadableLetter(cleaned)) continue;
-
-                // Ignore tiny border noise (< ~1.2% screen width or height)
-                int y0 = Math.max(0, Math.min(1000, Math.round((box.top * 1000f) / h)));
-                int x0 = Math.max(0, Math.min(1000, Math.round((box.left * 1000f) / w)));
-                int y1 = Math.max(0, Math.min(1000, Math.round((box.bottom * 1000f) / h)));
-                int x1 = Math.max(0, Math.min(1000, Math.round((box.right * 1000f) / w)));
-                if (x1 - x0 < 14 || y1 - y0 < 10) continue;
-
-                String detected = OfflineTextParser.detectScriptLang(cleaned, enabledSourceLangs);
-                if ("auto".equals(detected) && !"latin".equals(script)) {
-                    detected = "zh".equals(script) ? pickChineseCode(enabledSourceLangs) : script;
+            List<MangaBlock> candidates = new ArrayList<>();
+            int successCount = 0;
+            Throwable lastErr = null;
+            for (String script : scripts) {
+                TextRecognizer rec;
+                switch (script) {
+                    case "ja": rec = getJapanese(); break;
+                    case "ko": rec = getKorean(); break;
+                    case "zh": rec = getChinese(); break;
+                    case "devanagari": rec = getDevanagari(); break;
+                    default: rec = getLatin(); break;
                 }
-                // Skip pure Latin watermark noise when user ONLY enabled East Asian scripts (no Latin languages).
-                if ("latin".equals(script) && !hasLatinLangEnabled(enabledSourceLangs) && !hasCjk(cleaned)) {
+                Text result;
+                try {
+                    result = Tasks.await(rec.process(image), 15, TimeUnit.SECONDS);
+                    successCount++;
+                } catch (Throwable t) {
+                    lastErr = t;
+                    android.util.Log.e("MangaTranslate", "OCR (" + script + ") failed", t);
                     continue;
                 }
+                if (result == null) continue;
 
-                String shape = ((x1 - x0) > (y1 - y0) * 2.4f) ? "box" : "bubble";
-                candidates.add(new MangaBlock(y0, x0, y1, x1, cleaned, cleaned, detected, shape, 0, 0));
+                for (Text.TextBlock tb : result.getTextBlocks()) {
+                    Rect box = tb.getBoundingBox();
+                    String raw = tb.getText();
+                    if (box == null || raw == null) continue;
+                    String cleaned = OfflineTextParser.normalizeOcrText(raw);
+                    if (cleaned.length() < 1 || !OfflineTextParser.hasReadableLetter(cleaned)) continue;
+
+                    // Ignore tiny border noise (< ~0.9% screen width/height)
+                    int y0 = Math.max(0, Math.min(1000, Math.round((box.top * 1000f) / h)));
+                    int x0 = Math.max(0, Math.min(1000, Math.round((box.left * 1000f) / w)));
+                    int y1 = Math.max(0, Math.min(1000, Math.round((box.bottom * 1000f) / h)));
+                    int x1 = Math.max(0, Math.min(1000, Math.round((box.right * 1000f) / w)));
+                    if (x1 - x0 < 10 || y1 - y0 < 8) continue;
+
+                    String detected = OfflineTextParser.detectScriptLang(cleaned, enabledSourceLangs);
+                    if ("auto".equals(detected) && !"latin".equals(script)) {
+                        if ("zh".equals(script)) detected = pickChineseCode(enabledSourceLangs);
+                        else if ("devanagari".equals(script)) detected = pickDevanagariCode(enabledSourceLangs);
+                        else detected = script;
+                    }
+                    // Skip pure Latin watermark noise when user ONLY enabled non-Latin scripts.
+                    if ("latin".equals(script) && !hasLatinLangEnabled(enabledSourceLangs) && !hasCjk(cleaned)) {
+                        continue;
+                    }
+
+                    String shape = ((x1 - x0) > (y1 - y0) * 2.4f) ? "box" : "bubble";
+                    candidates.add(new MangaBlock(y0, x0, y1, x1, cleaned, cleaned, detected, shape, 0, 0));
+                }
+            }
+
+            if (successCount == 0 && lastErr != null) {
+                throw new IllegalStateException("OCR failed: " + (lastErr.getMessage() != null ? lastErr.getMessage() : lastErr.getClass().getSimpleName()), lastErr);
+            }
+
+            List<MangaBlock> merged = mergeOverlaps(candidates);
+            return alignKanjiOnlyToPageScript(merged);
+        } finally {
+            if (ownsCopy && ocrBmp != null && !ocrBmp.isRecycled()) {
+                ocrBmp.recycle();
             }
         }
-
-        List<MangaBlock> merged = mergeOverlaps(candidates);
-        return alignKanjiOnlyToPageScript(merged);
     }
 
     /**
@@ -163,13 +198,8 @@ public final class OcrEngine {
             if ("ja".equals(code)) out.add("ja");
             else if ("ko".equals(code)) out.add("ko");
             else if ("zh-CN".equals(code) || "zh-TW".equals(code)) out.add("zh");
-            else if ("fr".equals(code) || "es".equals(code) || "it".equals(code)
-                    || "pt".equals(code) || "id".equals(code) || "vi".equals(code)) {
-                out.add("latin");
-            }
-        }
-        if (out.isEmpty()) {
-            out.add("ja");
+            else if (OfflineTextParser.isDevanagariSourceLang(code)) out.add("devanagari");
+            else if (OfflineTextParser.isLatinSourceLang(code)) out.add("latin");
         }
         return out;
     }
@@ -177,10 +207,7 @@ public final class OcrEngine {
     private static boolean hasLatinLangEnabled(List<String> enabled) {
         if (enabled == null) return false;
         for (String code : enabled) {
-            if ("fr".equals(code) || "es".equals(code) || "it".equals(code)
-                    || "pt".equals(code) || "id".equals(code) || "vi".equals(code)) {
-                return true;
-            }
+            if (OfflineTextParser.isLatinSourceLang(code)) return true;
         }
         return false;
     }
@@ -190,6 +217,13 @@ public final class OcrEngine {
             return "zh-TW";
         }
         return "zh-CN";
+    }
+
+    private static String pickDevanagariCode(List<String> enabled) {
+        if (enabled != null && enabled.contains("mr") && !enabled.contains("hi")) {
+            return "mr";
+        }
+        return "hi";
     }
 
     private static boolean hasCjk(String s) {
@@ -235,9 +269,11 @@ public final class OcrEngine {
         try { if (jaRecognizer != null) jaRecognizer.close(); } catch (Exception ignored) {}
         try { if (koRecognizer != null) koRecognizer.close(); } catch (Exception ignored) {}
         try { if (zhRecognizer != null) zhRecognizer.close(); } catch (Exception ignored) {}
+        try { if (devanagariRecognizer != null) devanagariRecognizer.close(); } catch (Exception ignored) {}
         latinRecognizer = null;
         jaRecognizer = null;
         koRecognizer = null;
         zhRecognizer = null;
+        devanagariRecognizer = null;
     }
 }

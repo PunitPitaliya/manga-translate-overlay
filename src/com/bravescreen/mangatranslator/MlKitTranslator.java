@@ -29,34 +29,42 @@ public final class MlKitTranslator {
 
     private final Map<String, Translator> cache = new HashMap<>();
 
-    /** Returns the ML Kit language tag or null if ML Kit Translate does not support the language (e.g. Malayalam). */
+    /** Returns the ML Kit language tag or null if ML Kit Translate does not support the language (e.g. Malayalam, Punjabi, Odia, Nepali). */
     public static String toMlKitCode(String codeOrName) {
         if (codeOrName == null) return null;
         String k = codeOrName.trim().toLowerCase();
         switch (k) {
-            case "ja": case "japanese": return TranslateLanguage.JAPANESE;
-            case "ko": case "korean": return TranslateLanguage.KOREAN;
-            case "zh": case "zh-cn": case "zh-tw": case "chinese": return TranslateLanguage.CHINESE;
-            case "fr": case "french": return TranslateLanguage.FRENCH;
-            case "es": case "spanish": return TranslateLanguage.SPANISH;
-            case "it": case "italian": return TranslateLanguage.ITALIAN;
-            case "pt": case "portuguese": return TranslateLanguage.PORTUGUESE;
-            case "th": case "thai": return TranslateLanguage.THAI;
-            case "id": case "indonesian": return TranslateLanguage.INDONESIAN;
-            case "vi": case "vietnamese": return TranslateLanguage.VIETNAMESE;
-            case "ru": case "russian": return TranslateLanguage.RUSSIAN;
-            case "hi": case "hindi": return TranslateLanguage.HINDI;
-            case "bn": case "bengali": return TranslateLanguage.BENGALI;
-            case "te": case "telugu": return TranslateLanguage.TELUGU;
-            case "mr": case "marathi": return TranslateLanguage.MARATHI;
-            case "ta": case "tamil": return TranslateLanguage.TAMIL;
-            case "gu": case "gujarati": return TranslateLanguage.GUJARATI;
-            case "kn": case "kannada": return TranslateLanguage.KANNADA;
-            case "de": case "german": return TranslateLanguage.GERMAN;
-            case "ar": case "arabic": return TranslateLanguage.ARABIC;
-            case "en": case "english": return TranslateLanguage.ENGLISH;
-            default:
-                return TranslateLanguage.fromLanguageTag(k);
+            case "zh": case "zh-cn": case "zh-tw":
+            case "chinese": case "chinese (simplified)": case "chinese (traditional)":
+                return TranslateLanguage.CHINESE;
+            case "tl": case "filipino": case "tagalog":
+                return TranslateLanguage.TAGALOG;
+            case "he": case "iw": case "hebrew":
+                return TranslateLanguage.HEBREW;
+            case "fa": case "persian": case "farsi":
+                return TranslateLanguage.PERSIAN;
+            case "ur": case "urdu":
+                return TranslateLanguage.URDU;
+            case "no": case "nb": case "norwegian":
+                return TranslateLanguage.NORWEGIAN;
+            case "uk": case "ukrainian":
+                return TranslateLanguage.UKRAINIAN;
+            case "ml": case "malayalam":
+            case "pa": case "punjabi":
+            case "or": case "odia":
+            case "ne": case "nepali":
+                return null;
+            default: {
+                String tag = FreeTranslateBatcher.targetLangCode(codeOrName);
+                // Guard against FreeTranslateBatcher defaulting unknown names to "en".
+                if ("en".equals(tag) && !"en".equals(k) && !"english".equals(k)) {
+                    return TranslateLanguage.fromLanguageTag(k);
+                }
+                if ("zh-CN".equals(tag) || "zh-TW".equals(tag)) {
+                    return TranslateLanguage.CHINESE;
+                }
+                return TranslateLanguage.fromLanguageTag(tag);
+            }
         }
     }
 

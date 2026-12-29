@@ -18,6 +18,7 @@ public final class FreeTranslateBatcher {
 
     static {
         Map<String, String> m = new LinkedHashMap<>();
+        // English & Indian languages
         m.put("english", "en");
         m.put("hindi", "hi");
         m.put("bengali", "bn");
@@ -27,15 +28,52 @@ public final class FreeTranslateBatcher {
         m.put("gujarati", "gu");
         m.put("kannada", "kn");
         m.put("malayalam", "ml");
+        m.put("punjabi", "pa");
+        m.put("urdu", "ur");
+        m.put("odia", "or");
+        m.put("nepali", "ne");
+        // East & Southeast Asian
+        m.put("japanese", "ja");
+        m.put("korean", "ko");
+        m.put("chinese (simplified)", "zh-CN");
+        m.put("chinese (traditional)", "zh-TW");
+        m.put("indonesian", "id");
+        m.put("malay", "ms");
+        m.put("filipino", "tl");
+        m.put("thai", "th");
+        m.put("vietnamese", "vi");
+        // European
         m.put("spanish", "es");
         m.put("french", "fr");
         m.put("german", "de");
-        m.put("indonesian", "id");
+        m.put("italian", "it");
         m.put("portuguese", "pt");
         m.put("russian", "ru");
+        m.put("ukrainian", "uk");
+        m.put("polish", "pl");
+        m.put("dutch", "nl");
+        m.put("swedish", "sv");
+        m.put("norwegian", "no");
+        m.put("danish", "da");
+        m.put("finnish", "fi");
+        m.put("czech", "cs");
+        m.put("slovak", "sk");
+        m.put("romanian", "ro");
+        m.put("hungarian", "hu");
+        m.put("bulgarian", "bg");
+        m.put("croatian", "hr");
+        m.put("slovenian", "sl");
+        m.put("greek", "el");
+        m.put("catalan", "ca");
+        m.put("turkish", "tr");
+        // Middle East, Africa & Others
         m.put("arabic", "ar");
-        m.put("thai", "th");
-        m.put("vietnamese", "vi");
+        m.put("persian", "fa");
+        m.put("hebrew", "he");
+        m.put("swahili", "sw");
+        m.put("georgian", "ka");
+        m.put("icelandic", "is");
+        m.put("welsh", "cy");
         TARGET_CODES = Collections.unmodifiableMap(m);
     }
 
@@ -45,7 +83,7 @@ public final class FreeTranslateBatcher {
         if (targetLangName == null) return "en";
         String key = targetLangName.trim().toLowerCase();
         String code = TARGET_CODES.get(key);
-        return code != null ? code : (key.length() == 2 ? key : "en");
+        return code != null ? code : ((key.length() == 2 || key.equals("zh-cn") || key.equals("zh-tw")) ? key : "en");
     }
 
     /** Packs multiple lines with [[[i]]] anchors so a single HTTP POST translates an entire page. */

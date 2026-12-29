@@ -27,6 +27,7 @@ public final class AppPrefs {
     public static final String KEY_LEGACY_LANG_ZH = "lang_zh";
     public static final String KEY_MAX_DIM = "max_dim";
     public static final String KEY_DARK_BUBBLES = "dark_bubbles";
+    public static final String KEY_NIGHT_MODE = "night_mode";
     public static final String KEY_AUTO_SCROLL = "auto_scroll";
     public static final String KEY_SETTLE_MS = "settle_ms";
     public static final String KEY_SCROLL_SENSITIVITY = "scroll_sensitivity";
@@ -64,18 +65,41 @@ public final class AppPrefs {
     }
 
     public static final SourceLang[] SOURCE_LANGS = {
+            // East Asian (default enabled)
             new SourceLang("ja", "Japanese", true),
             new SourceLang("ko", "Korean", true),
             new SourceLang("zh-CN", "ZH-Simpl.", true),
             new SourceLang("zh-TW", "ZH-Trad.", true),
+            // English & European
+            new SourceLang("en", "English", false),
+            new SourceLang("de", "German", false),
             new SourceLang("fr", "French", false),
             new SourceLang("es", "Spanish", false),
             new SourceLang("it", "Italian", false),
             new SourceLang("pt", "Portuguese", false),
+            new SourceLang("pl", "Polish", false),
+            new SourceLang("tr", "Turkish", false),
+            new SourceLang("nl", "Dutch", false),
+            new SourceLang("sv", "Swedish", false),
+            new SourceLang("cs", "Czech", false),
+            // Southeast Asian
             new SourceLang("th", "Thai", false),
             new SourceLang("id", "Indonesian", false),
             new SourceLang("vi", "Vietnamese", false),
+            new SourceLang("ms", "Malay", false),
+            new SourceLang("tl", "Filipino", false),
+            // Indian & South Asian
+            new SourceLang("hi", "Hindi", false),
+            new SourceLang("mr", "Marathi", false),
+            new SourceLang("bn", "Bengali", false),
+            new SourceLang("ta", "Tamil", false),
+            new SourceLang("te", "Telugu", false),
+            new SourceLang("ur", "Urdu", false),
+            // Slavic & Middle Eastern
             new SourceLang("ru", "Russian", false),
+            new SourceLang("uk", "Ukrainian", false),
+            new SourceLang("ar", "Arabic", false),
+            new SourceLang("fa", "Persian", false),
     };
 
     private final SharedPreferences prefs;
@@ -169,6 +193,7 @@ public final class AppPrefs {
     }
 
     public boolean isDarkBubbles() { return prefs.getBoolean(KEY_DARK_BUBBLES, false); }
+    public boolean isNightMode() { return prefs.getBoolean(KEY_NIGHT_MODE, true); }
     public boolean isAutoScrollEnabled() { return prefs.getBoolean(KEY_AUTO_SCROLL, true); }
     public long getSettleDelayMs() {
         int v = prefs.getInt(KEY_SETTLE_MS, 900);
@@ -269,6 +294,10 @@ public final class AppPrefs {
 
     public void setDarkBubbles(boolean dark) {
         prefs.edit().putBoolean(KEY_DARK_BUBBLES, dark).apply();
+    }
+
+    public void setNightMode(boolean night) {
+        prefs.edit().putBoolean(KEY_NIGHT_MODE, night).apply();
     }
 
     public void setAutoScrollEnabled(boolean enabled) {

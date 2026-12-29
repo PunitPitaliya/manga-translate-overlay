@@ -65,6 +65,8 @@ public final class BubbleOverlayView extends View {
     private final Set<Integer> peekingIndices = new HashSet<>();
     private boolean showAllOriginal = false;
     private boolean darkBubbles = false;
+    private boolean nightMode = true;
+    private ThemePalette palette = ThemePalette.NIGHT;
     private boolean passThrough = false;
     private String metaText = "";
     private String errorText = null;
@@ -94,11 +96,11 @@ public final class BubbleOverlayView extends View {
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(Math.max(1f, density * 0.9f));
 
-        barBgPaint.setColor(0xE614161F);
-        pillPaint.setColor(0xFF232736);
+        barBgPaint.setColor(palette.overlayBarBg);
+        pillPaint.setColor(palette.overlayPillBg);
         badgePaint.setColor(0xFFFB542B);
 
-        uiPaint.setColor(Color.WHITE);
+        uiPaint.setColor(palette.overlayPillText);
         uiPaint.setTextSize(sp(12.5f));
         uiPaint.setTextAlign(Paint.Align.CENTER);
         uiPaint.setFakeBoldText(true);
@@ -141,6 +143,15 @@ public final class BubbleOverlayView extends View {
 
     public void setDarkBubbles(boolean dark) {
         this.darkBubbles = dark;
+        invalidate();
+    }
+
+    public void setNightMode(boolean night) {
+        this.nightMode = night;
+        this.palette = ThemePalette.of(night);
+        barBgPaint.setColor(palette.overlayBarBg);
+        pillPaint.setColor(palette.overlayPillBg);
+        uiPaint.setColor(palette.overlayPillText);
         invalidate();
     }
 
@@ -301,7 +312,7 @@ public final class BubbleOverlayView extends View {
 
         // Very subtle tint in manual mode; transparent in pass-through auto-scroll mode.
         if (!passThrough) {
-            canvas.drawColor(0x28000000);
+            canvas.drawColor(palette.overlayDim);
         }
 
         // Re-check origin on draw in case Android adjusted window placement after layout.
@@ -383,9 +394,9 @@ public final class BubbleOverlayView extends View {
             float hPad = dp(12);
             float maxTextW = Math.max(dp(100), barRect.width() - hPad * 2);
             Paint infoBg = new Paint(Paint.ANTI_ALIAS_FLAG);
-            infoBg.setColor(errorText != null ? 0xEB9C2314 : 0xCC14161F);
+            infoBg.setColor(errorText != null ? 0xEB9C2314 : palette.overlayInfoBg);
             TextPaint infoPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-            infoPaint.setColor(Color.WHITE);
+            infoPaint.setColor(errorText != null ? Color.WHITE : palette.overlayInfoText);
             infoPaint.setTextSize(sp(11f));
             infoPaint.setTextAlign(Paint.Align.LEFT);
             StaticLayout sl = StaticLayout.Builder
@@ -440,7 +451,8 @@ public final class BubbleOverlayView extends View {
     }
 
     private void drawBarButton(Canvas c, RectF r, String label, boolean accent) {
-        pillPaint.setColor(accent ? 0xFFFB542B : 0xFF25293A);
+        pillPaint.setColor(accent ? 0xFFFB542B : palette.overlayPillBg);
+        uiPaint.setColor(accent ? Color.WHITE : palette.overlayPillText);
         c.drawRoundRect(r, dp(11), dp(11), pillPaint);
         float ty = r.centerY() - (uiPaint.descent() + uiPaint.ascent()) / 2f;
         c.drawText(label, r.centerX(), ty, uiPaint);
