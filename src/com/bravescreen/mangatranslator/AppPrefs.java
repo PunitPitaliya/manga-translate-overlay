@@ -366,4 +366,8 @@ public final class AppPrefs {
                 .putInt(KEY_FAB_Y_PCT, Math.max(10, Math.min(88, yPct)))
                 .apply();
     }
+
+    public void clearApiKey() {
+        prefs.edit().remove(KEY_API_KEY).apply();
+    }
 }

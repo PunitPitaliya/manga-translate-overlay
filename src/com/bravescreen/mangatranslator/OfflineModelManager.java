@@ -134,6 +134,30 @@ public final class OfflineModelManager {
         return ok;
     }
 
+    /** Returns total bytes occupied by downloaded models and partial downloads. */
+    public static long totalDownloadedBytes(Context ctx) {
+        File dir = modelsDir(ctx);
+        File[] files = dir.listFiles();
+        if (files == null) return 0L;
+        long total = 0L;
+        for (File f : files) {
+            if (f.isFile()) total += f.length();
+        }
+        return total;
+    }
+
+    /** Deletes all downloaded offline models and partial downloads cleanly. */
+    public static int deleteAllModels(Context ctx) {
+        File dir = modelsDir(ctx);
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        int removed = 0;
+        for (File f : files) {
+            if (f.isFile() && f.delete()) removed++;
+        }
+        return removed;
+    }
+
     /** Downloads with HTTP Range resume and manual HTTPS redirect handling, verifying SHA-256 before committing. */
     public static void download(Context ctx, ModelSpec spec, AtomicBoolean cancelFlag, DownloadListener listener) {
         File finalFile = getModelFile(ctx, spec);
@@ -249,7 +273,7 @@ public final class OfflineModelManager {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
-            conn.setRequestProperty("User-Agent", "MangaTranslateOverlay/2.0");
+            conn.setRequestProperty("User-Agent", "MangaTranslateOverlay/2.5.0");
             if (rangeStart > 0) {
                 conn.setRequestProperty("Range", "bytes=" + rangeStart + "-");
             }

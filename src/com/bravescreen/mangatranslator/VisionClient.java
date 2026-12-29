@@ -81,7 +81,10 @@ public final class VisionClient {
             msgs.put(new JSONObject().put("role", "user").put("content", "Reply with OK"));
             body.put("messages", msgs);
             String base = prefs.getBaseUrl().replaceAll("/+$", "");
-            postJson(base + "/chat/completions", body.toString(), "Bearer " + apiKey);
+            if (!base.startsWith("https://")) {
+                throw new IllegalStateException("Base URL must use https:// for API key security.");
+            }
+            postJson(base + "/chat/completions", body.toString(), "Authorization", "Bearer " + apiKey);
         } else {
             JSONObject body = new JSONObject();
             JSONArray contents = new JSONArray();
@@ -89,9 +92,8 @@ public final class VisionClient {
             body.put("contents", contents);
             String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
                     + URLEncoder.encode(model, "UTF-8")
-                    + ":generateContent?key="
-                    + URLEncoder.encode(apiKey, "UTF-8");
-            postJson(endpoint, body.toString(), null);
+                    + ":generateContent";
+            postJson(endpoint, body.toString(), "x-goog-api-key", apiKey);
         }
         return "Connected to " + model + " in " + (System.currentTimeMillis() - start) + " ms";
     }
@@ -116,10 +118,9 @@ public final class VisionClient {
 
         String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
                 + URLEncoder.encode(model, "UTF-8")
-                + ":generateContent?key="
-                + URLEncoder.encode(apiKey, "UTF-8");
+                + ":generateContent";
 
-        String respBody = postJsonWithRetry(endpoint, payload.toString(), null);
+        String respBody = postJsonWithRetry(endpoint, payload.toString(), "x-goog-api-key", apiKey);
         JSONObject root = new JSONObject(respBody);
         JSONArray candidates = root.optJSONArray("candidates");
         if (candidates == null || candidates.length() == 0) {
@@ -153,7 +154,7 @@ public final class VisionClient {
                 .put("response_format", new JSONObject().put("type", "json_object"))
                 .put("messages", messages);
 
-        String respBody = postJsonWithRetry(base + "/chat/completions", payload.toString(), "Bearer " + apiKey);
+        String respBody = postJsonWithRetry(base + "/chat/completions", payload.toString(), "Authorization", "Bearer " + apiKey);
         JSONObject root = new JSONObject(respBody);
         JSONArray choices = root.optJSONArray("choices");
         if (choices == null || choices.length() == 0) {
@@ -163,27 +164,30 @@ public final class VisionClient {
         return msg != null ? msg.optString("content", "") : "";
     }
 
-    private static String postJsonWithRetry(String urlStr, String jsonBody, String authHeader) throws Exception {
+    private static String postJsonWithRetry(String urlStr, String jsonBody, String headerName, String headerValue) throws Exception {
         try {
-            return postJson(urlStr, jsonBody, authHeader);
+            return postJson(urlStr, jsonBody, headerName, headerValue);
         } catch (RetryableHttpException e) {
             Thread.sleep(600);
-            return postJson(urlStr, jsonBody, authHeader);
+            return postJson(urlStr, jsonBody, headerName, headerValue);
         }
     }
 
-    private static String postJson(String urlStr, String jsonBody, String authHeader) throws Exception {
+    private static String postJson(String urlStr, String jsonBody, String headerName, String headerValue) throws Exception {
         HttpURLConnection conn = null;
         try {
             URL url = new URL(urlStr);
+            if (!"https".equalsIgnoreCase(url.getProtocol())) {
+                throw new SecurityException("Only HTTPS API endpoints are allowed.");
+            }
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(45000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            if (authHeader != null && !authHeader.isEmpty()) {
-                conn.setRequestProperty("Authorization", authHeader);
+            if (headerName != null && !headerName.isEmpty() && headerValue != null && !headerValue.isEmpty()) {
+                conn.setRequestProperty(headerName, headerValue);
             }
 
             byte[] outBytes = jsonBody.getBytes(StandardCharsets.UTF_8);

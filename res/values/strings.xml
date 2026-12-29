@@ -5,4 +5,5 @@
     <string name="notif_title">Manga Translate active</string>
     <string name="notif_text">Tap the floating bubble to translate on-screen text.</string>
     <string name="notif_stop">Stop</string>
+    <string name="privacy_policy_url">https://github.com/PunitPitaliya/manga-translate-overlay/blob/main/PRIVACY_POLICY.md</string>
 </resources>

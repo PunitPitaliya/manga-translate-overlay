@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Speech bubble outer card -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M28,31C28,26.58 31.58,23 36,23H72C76.42,23 80,26.58 80,31V63C80,67.42 76.42,71 72,71H48L36,83V71H36C31.58,71 28,67.42 28,63V31Z" />
+    <!-- Stylized A glyph (right) -->
+    <path
+        android:fillColor="#FFFB542B"
+        android:pathData="M62.6,36H58.1L49.5,58H54.2L56,53.1H64.6L66.4,58H71.2L62.6,36ZM57.3,49.4L60.3,41.3L63.3,49.4H57.3Z" />
+    <!-- Minimalist translation bars (left) -->
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M36,41H50V44.8H36Z" />
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M41.1,36H44.9V42H41.1Z" />
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M37,48.5H49V51.8H37Z" />
+    <path
+        android:fillColor="#FF1F2430"
+        android:pathData="M39.5,55H47V58H39.5Z" />
+</vector>

@@ -157,13 +157,21 @@ public final class MainActivity extends Activity {
     private TextView tvMlKitPacks;
 
     // Navigation & Settings state
+    private static final int TAB_THEME = 0;
+    private static final int TAB_APPEARANCE = 1;
+    private static final int TAB_TRUST = 2;
     private boolean showingSettings = false;
+    private int settingsTab = TAB_APPEARANCE;
     private boolean bindingSettings = false;
+    private android.window.OnBackInvokedCallback backCallback;
     private Button btnSettings;
+    private Button btnTabTheme;
+    private Button btnTabStyle;
+    private Button btnTabTrust;
     private Button btnLightMode;
     private Button btnDarkMode;
 
-    // Live style preview fields (Settings screen)
+    // Live style preview fields (Settings → Style)
     private StylePreviewView stylePreview;
     private SeekBar sbBoxSize;
     private TextView tvBoxSizeVal;
@@ -177,6 +185,12 @@ public final class MainActivity extends Activity {
     private CheckBox cbMatchOrigSize;
     private CheckBox cbAllCaps;
     private CheckBox cbTextOutline;
+
+    // Language transparency strip (Main → Languages)
+    private LinearLayout langTrustWrap;
+    private TextView tvLangTrustBadge;
+    private TextView tvLangTrustTitle;
+    private TextView tvLangTrustDetail;
 
     // Shared fields
     private Spinner spTarget;
@@ -240,6 +254,19 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    private void syncBackCallback() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (showingSettings && backCallback == null) {
+                backCallback = this::closeSettings;
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+            } else if (!showingSettings && backCallback != null) {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+                backCallback = null;
+            }
+        }
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
@@ -252,6 +279,10 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
+            try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback); } catch (Exception ignored) {}
+            backCallback = null;
+        }
         downloadCancel.set(true);
         bgExec.shutdownNow();
         super.onDestroy();
@@ -285,19 +316,28 @@ public final class MainActivity extends Activity {
     }
 
     private void openSettings() {
+        openSettingsTab(settingsTab);
+    }
+
+    private void openSettingsTab(int tab) {
         if (!showingSettings) {
             saveValues();
+        } else if (settingsTab == TAB_APPEARANCE) {
+            saveSettingsValues();
         }
+        settingsTab = tab;
         showingSettings = true;
+        syncBackCallback();
         buildUi();
         loadSettingsValues();
     }
 
     private void closeSettings() {
-        if (showingSettings) {
+        if (showingSettings && settingsTab == TAB_APPEARANCE) {
             saveSettingsValues();
         }
         showingSettings = false;
+        syncBackCallback();
         buildUi();
         loadValues();
         updateModeUi();
@@ -587,7 +627,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.4");
+        verChip.setText("v2.5");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -891,6 +931,66 @@ public final class MainActivity extends Activity {
         tgtQualRow.addView(qualCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         langCard.addView(tgtQualRow);
 
+        spTarget.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                refreshLanguageTrustStrip();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+
+        // Live plain-language Trust & Compatibility strip (tap to open full Trust & Privacy tab)
+        langTrustWrap = new LinearLayout(this);
+        langTrustWrap.setOrientation(LinearLayout.VERTICAL);
+        langTrustWrap.setBackground(roundBox(pal.inputBg, pal.inputBorder, 12));
+        langTrustWrap.setPadding(dp(11), dp(9), dp(11), dp(9));
+        langTrustWrap.setOnClickListener(v -> openSettingsTab(TAB_TRUST));
+        LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ltLp.topMargin = dp(10);
+
+        LinearLayout ltHdr = new LinearLayout(this);
+        ltHdr.setOrientation(LinearLayout.HORIZONTAL);
+        ltHdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        tvLangTrustBadge = new TextView(this);
+        tvLangTrustBadge.setText("TRUST");
+        tvLangTrustBadge.setTextSize(9.5f);
+        tvLangTrustBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        tvLangTrustBadge.setPadding(dp(6), dp(2), dp(6), dp(2));
+        LinearLayout.LayoutParams ltbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ltbLp.rightMargin = dp(7);
+        ltHdr.addView(tvLangTrustBadge, ltbLp);
+
+        tvLangTrustTitle = new TextView(this);
+        tvLangTrustTitle.setText("Checking language privacy & support...");
+        tvLangTrustTitle.setTextColor(pal.textPrimary);
+        tvLangTrustTitle.setTextSize(11.5f);
+        tvLangTrustTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        ltHdr.addView(tvLangTrustTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView ltLink = new TextView(this);
+        ltLink.setText("Trust ▸");
+        ltLink.setTextColor(ACCENT_VISION);
+        ltLink.setTextSize(11f);
+        ltLink.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams ltlLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ltlLp.leftMargin = dp(6);
+        ltHdr.addView(ltLink, ltlLp);
+        langTrustWrap.addView(ltHdr);
+
+        tvLangTrustDetail = new TextView(this);
+        tvLangTrustDetail.setText("Tap to open the Trust & Privacy tab.");
+        tvLangTrustDetail.setTextColor(pal.textSecondary);
+        tvLangTrustDetail.setTextSize(11f);
+        tvLangTrustDetail.setLineSpacing(dp(1.2f), 1.05f);
+        LinearLayout.LayoutParams ltdLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ltdLp.topMargin = dp(4);
+        langTrustWrap.addView(tvLangTrustDetail, ltdLp);
+        langCard.addView(langTrustWrap, ltLp);
+
         // Card 3: Auto-Translate & Scroll
         LinearLayout autoCard = card(root);
         sectionEyebrow(autoCard, "Reader Controls");
@@ -970,14 +1070,16 @@ public final class MainActivity extends Activity {
         setContentView(sv);
     }
 
-    /** Dedicated Settings screen housing Light/Dark Mode, Appearance (Box & Text Style), and Trust & Transparency. */
+    /** Dedicated 3-tab Settings screen: Display Theme, Style (Box & Text), and Trust & Privacy. */
     private void buildSettingsScreen(LinearLayout root) {
+        stylePreview = null;
+
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hdrLp.bottomMargin = dp(14);
+        hdrLp.bottomMargin = dp(12);
 
         Button btnBack = new Button(this);
         btnBack.setText("← Back");
@@ -1002,7 +1104,7 @@ public final class MainActivity extends Activity {
         titleCol.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Theme, appearance & privacy");
+        sub.setText("Theme, bubble style & plain-language privacy");
         sub.setTextColor(pal.textSecondary);
         sub.setTextSize(12f);
         titleCol.addView(sub);
@@ -1010,20 +1112,54 @@ public final class MainActivity extends Activity {
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(header, hdrLp);
 
-        // Settings Card 1: Light Mode & Dark Mode
-        LinearLayout themeCard = card(root);
-        sectionEyebrow(themeCard, "Display Theme");
-        heading(themeCard, "Light Mode & Dark Mode");
-        LinearLayout themeRow = new LinearLayout(this);
-        themeRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnLightMode = modeTab(themeRow, "☀ Light Mode", false);
-        btnDarkMode = modeTab(themeRow, "🌙 Dark Mode", true);
-        themeCard.addView(themeRow);
-        btnLightMode.setOnClickListener(v -> applyThemeLive(false));
-        btnDarkMode.setOnClickListener(v -> applyThemeLive(true));
-        updateThemeTabsUi();
+        // Segmented 3-Tab Switcher
+        LinearLayout tabWrap = new LinearLayout(this);
+        tabWrap.setOrientation(LinearLayout.HORIZONTAL);
+        tabWrap.setBackground(roundBox(pal.cardBg, pal.cardBorder, 14));
+        tabWrap.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams twLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        twLp.bottomMargin = dp(12);
+        btnTabTheme = modeTab(tabWrap, "Theme", false);
+        btnTabStyle = modeTab(tabWrap, "Style", false);
+        btnTabTrust = modeTab(tabWrap, "Trust & Privacy", true);
+        btnTabTheme.setOnClickListener(v -> openSettingsTab(TAB_THEME));
+        btnTabStyle.setOnClickListener(v -> openSettingsTab(TAB_APPEARANCE));
+        btnTabTrust.setOnClickListener(v -> openSettingsTab(TAB_TRUST));
+        root.addView(tabWrap, twLp);
+        updateSettingsTabBar();
 
-        // Settings Card 2: Appearance — Box & Text Style with Live Interactive Example Preview
+        if (settingsTab == TAB_THEME) {
+            LinearLayout themeCard = card(root);
+            sectionEyebrow(themeCard, "Display Theme");
+            heading(themeCard, "Light Mode & Dark Mode");
+            LinearLayout themeRow = new LinearLayout(this);
+            themeRow.setOrientation(LinearLayout.HORIZONTAL);
+            btnLightMode = modeTab(themeRow, "☀ Light Mode", false);
+            btnDarkMode = modeTab(themeRow, "🌙 Dark Mode", true);
+            themeCard.addView(themeRow);
+            btnLightMode.setOnClickListener(v -> applyThemeLive(false));
+            btnDarkMode.setOnClickListener(v -> applyThemeLive(true));
+            updateThemeTabsUi();
+
+            TextView themeHint = new TextView(this);
+            themeHint.setText("You can also switch Light/Dark Mode live while reading from the floating bubble Quick Menu (long-press 文A).");
+            themeHint.setTextColor(pal.textSecondary);
+            themeHint.setTextSize(12f);
+            themeHint.setLineSpacing(dp(1.5f), 1.08f);
+            LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            thLp.topMargin = dp(10);
+            themeCard.addView(themeHint, thLp);
+            return;
+        }
+
+        if (settingsTab == TAB_TRUST) {
+            buildTrustTab(root);
+            return;
+        }
+
+        // TAB_APPEARANCE: Box & Text Style with Live Interactive Example Preview
         LinearLayout styleCard = card(root);
         sectionEyebrow(styleCard, "Appearance");
         LinearLayout styleHdr = new LinearLayout(this);
@@ -1166,59 +1302,368 @@ public final class MainActivity extends Activity {
             refreshStylePreview();
             if (!bindingSettings) saveSettingsValues();
         });
+    }
 
-        // Settings Card 3: Trust & Transparency — Privacy Policy, Data Safety & Licenses
-        LinearLayout legalCard = card(root);
-        sectionEyebrow(legalCard, "Trust & Transparency");
-        heading(legalCard, "About & Privacy");
+    private void updateSettingsTabBar() {
+        if (btnTabTheme == null || btnTabStyle == null || btnTabTrust == null) return;
+        styleSettingsTab(btnTabTheme, settingsTab == TAB_THEME, ACCENT_VISION);
+        styleSettingsTab(btnTabStyle, settingsTab == TAB_APPEARANCE, ACCENT_VISION);
+        styleSettingsTab(btnTabTrust, settingsTab == TAB_TRUST, ACCENT_NOKEY);
+    }
 
-        LinearLayout legalRow = new LinearLayout(this);
-        legalRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button btnPrivacy = makeMiniChip("Privacy Policy");
-        btnPrivacy.setOnClickListener(v -> showInfoDialog("Privacy Policy",
-                "• Screen frames are captured ONLY after you start the overlay and approve Android's prompt.\n\n"
-                        + "• Frames live temporarily in RAM and are NEVER recorded, saved, or sent to any developer server.\n\n"
-                        + "• Offline AI runs 100% on-device after downloading public Apache 2.0 models.\n\n"
-                        + "• Online Free sends only extracted text strings (never images) over HTTPS.\n\n"
-                        + "• Vision AI sends downscaled images directly to your chosen provider using your own key (stored locally with allowBackup=false).\n\n"
-                        + "• No ads, no analytics, no accounts.\n\n"
-                        + "Full policy:\ngithub.com/PunitPitaliya/manga-translate-overlay/blob/main/PRIVACY_POLICY.md"));
-        Button btnDataSafety = makeMiniChip("Data Safety");
-        btnDataSafety.setOnClickListener(v -> showInfoDialog("Permissions & Data Safety",
-                "Permissions requested:\n"
-                        + "• SYSTEM_ALERT_WINDOW — draws the floating bubble and translated text overlays.\n"
-                        + "• FOREGROUND_SERVICE_MEDIA_PROJECTION — reads the current screen frame in RAM while reading.\n"
-                        + "• INTERNET — used for user-chosen API calls and one-time offline model downloads.\n"
-                        + "• POST_NOTIFICATIONS — ongoing status bar notification with a Stop button.\n\n"
-                        + "Protected (FLAG_SECURE) screens are automatically skipped. You can stop capture or delete downloaded models anytime."));
-        Button btnLicenses = makeMiniChip("Licenses");
-        btnLicenses.setOnClickListener(v -> showInfoDialog("Open-Source & SDK Attribution",
-                "• Google AI Edge LiteRT-LM (Apache 2.0)\n"
-                        + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
-                        + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
-                        + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n"
-                        + "  Note: ML Kit Translate fallback does not support Malayalam, Punjabi, Odia, or Nepali.\n\n"
-                        + "Manga Translate Overlay v2.4.0\n"
-                        + "No tracking or advertising SDKs bundled."));
+    private void styleSettingsTab(Button b, boolean active, int accent) {
+        b.setBackground(roundBox(active ? accent : Color.TRANSPARENT, 0, 10));
+        b.setTextColor(active ? Color.WHITE : pal.buttonMutedText);
+        b.setTextSize(12f);
+    }
 
-        LinearLayout.LayoutParams lLp1 = new LinearLayout.LayoutParams(0, dp(36), 1f);
-        lLp1.rightMargin = dp(6);
-        LinearLayout.LayoutParams lLp2 = new LinearLayout.LayoutParams(0, dp(36), 1f);
-        lLp2.rightMargin = dp(6);
-        legalRow.addView(btnPrivacy, lLp1);
-        legalRow.addView(btnDataSafety, lLp2);
-        legalRow.addView(btnLicenses, new LinearLayout.LayoutParams(0, dp(36), 0.9f));
-        legalCard.addView(legalRow);
+    private void buildTrustTab(LinearLayout root) {
+        String activeMode = prefs.getEngineMode();
+        List<String> enabledSources = prefs.getEnabledSourceLangs();
+        String targetLang = prefs.getTargetLang();
+        LanguageSupportMatrix.TrustReport report =
+                LanguageSupportMatrix.buildReport(activeMode, enabledSources, targetLang);
+
+        // Card A: Plain-Language Privacy Promises
+        LinearLayout promisesCard = card(root);
+        sectionEyebrow(promisesCard, "Plain-Language Privacy");
+        heading(promisesCard, "Our Privacy Promises");
+        trustPromiseRow(promisesCard, "Screen Capture", "Read temporarily in memory only. Never saved, recorded, or sent to any developer server.", "RAM ONLY", ACCENT_NOKEY);
+        trustPromiseRow(promisesCard, "Local Scroll Memory", "60-page cache + 100-bubble offline text memory live in RAM and wipe when you tap Stop.", "AUTO-CLEAR", ACCENT_OFFLINE);
+        trustPromiseRow(promisesCard, "Ads, Trackers & Accounts", "Zero ads, zero analytics SDKs, zero sign-in, and zero developer backend servers.", "NONE", ACCENT_NOKEY);
+        trustPromiseRow(promisesCard, "Protected Apps", "Black frames from banking/DRM apps (FLAG_SECURE) are skipped automatically.", "AUTO-SKIP", ACCENT_VISION);
+
+        // Card B: Exact Data Flow Per Mode
+        LinearLayout flowCard = card(root);
+        sectionEyebrow(flowCard, "Transparency");
+        heading(flowCard, "What Leaves Your Device");
+        dataFlowRow(flowCard, "Offline AI", LanguageSupportMatrix.dataFlowForMode(AppPrefs.MODE_OFFLINE),
+                AppPrefs.MODE_OFFLINE.equals(activeMode), ACCENT_OFFLINE);
+        dataFlowRow(flowCard, "Online Free", LanguageSupportMatrix.dataFlowForMode(AppPrefs.MODE_NOKEY),
+                AppPrefs.MODE_NOKEY.equals(activeMode), ACCENT_NOKEY);
+        dataFlowRow(flowCard, "Vision AI (BYO Key)", LanguageSupportMatrix.dataFlowForMode(AppPrefs.MODE_VISION),
+                AppPrefs.MODE_VISION.equals(activeMode), ACCENT_VISION);
+
+        // Card C: Language Coverage & Honest Limits
+        LinearLayout langTrustCard = card(root);
+        sectionEyebrow(langTrustCard, "Language Transparency");
+        heading(langTrustCard, "Your Selected Languages");
+
+        LinearLayout currentBox = new LinearLayout(this);
+        currentBox.setOrientation(LinearLayout.VERTICAL);
+        int statusColor = report.status == LanguageSupportMatrix.STATUS_WARN
+                ? pal.dangerText
+                : (report.status == LanguageSupportMatrix.STATUS_PARTIAL ? pal.statusAccent : pal.okText);
+        int statusBg = report.status == LanguageSupportMatrix.STATUS_WARN
+                ? pal.dangerBg
+                : (pal.isNight ? 0x1F10B981 : 0x14059669);
+        if (report.status == LanguageSupportMatrix.STATUS_PARTIAL) {
+            statusBg = pal.isNight ? 0x26FB542B : 0x14FB542B;
+        }
+        currentBox.setBackground(roundBox(statusBg, pal.cardBorder, 12));
+        currentBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        TextView ct = new TextView(this);
+        ct.setText(report.headline);
+        ct.setTextColor(statusColor);
+        ct.setTextSize(12.5f);
+        ct.setTypeface(Typeface.DEFAULT_BOLD);
+        currentBox.addView(ct);
+
+        TextView cd = new TextView(this);
+        cd.setText(report.detail);
+        cd.setTextColor(pal.textBody);
+        cd.setTextSize(11.5f);
+        cd.setLineSpacing(dp(1.4f), 1.06f);
+        LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cdLp.topMargin = dp(4);
+        currentBox.addView(cd, cdLp);
+
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.bottomMargin = dp(10);
+        langTrustCard.addView(currentBox, cbLp);
+
+        trustPromiseRow(langTrustCard, "Offline OCR (21 / 30)",
+                "Japanese, Korean, Chinese (Hans/Hant), Hindi, Marathi, and 15 Latin scripts run 100% offline.",
+                "ON-DEVICE", ACCENT_NOKEY);
+        trustPromiseRow(langTrustCard, "Vision AI OCR Only (9 / 30)",
+                "Thai, Bengali, Tamil, Telugu, Urdu, Russian, Ukrainian, Arabic, and Persian need Vision AI.",
+                "CLOUD OCR", ACCENT_VISION);
+        trustPromiseRow(langTrustCard, "ML Kit Translate (48 / 52)",
+                "Malayalam, Punjabi, Odia, and Nepali are excluded by ML Kit — use Qwen3/Hy-MT2 or cloud instead.",
+                "LIMITATION", ACCENT_OFFLINE);
+
+        // Card D: Your Data & One-Tap Controls (Play Store User Control Compliance)
+        LinearLayout ctrlCard = card(root);
+        sectionEyebrow(ctrlCard, "Your Data & Controls");
+        heading(ctrlCard, "Storage, Safety & Policies");
+
+        long modelBytes = OfflineModelManager.totalDownloadedBytes(this);
+        String storageSummary = modelBytes > 0
+                ? String.format(Locale.US, "Offline models using %.0f MB (no-backup private storage)", modelBytes / (1024.0 * 1024.0))
+                : "No offline .litertlm models stored on device";
+        TextView storageTv = new TextView(this);
+        storageTv.setText(storageSummary);
+        storageTv.setTextColor(pal.textSecondary);
+        storageTv.setTextSize(12f);
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.bottomMargin = dp(8);
+        ctrlCard.addView(storageTv, stLp);
+
+        actionListRow(ctrlCard, "Delete All Offline Models",
+                modelBytes > 0 ? "Frees local storage immediately" : "Nothing downloaded yet",
+                pal.dangerText, () -> {
+                    if (OfflineModelManager.totalDownloadedBytes(this) == 0) {
+                        Toast.makeText(this, "No offline models to delete.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                            : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                            .setTitle("Delete All Offline Models?")
+                            .setMessage("Removes every downloaded .litertlm model and partial download from app-private storage.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Delete", (d, w) -> {
+                                int n = OfflineModelManager.deleteAllModels(this);
+                                Toast.makeText(this, "Deleted " + n + " model file(s).", Toast.LENGTH_SHORT).show();
+                                buildUi();
+                                loadSettingsValues();
+                            })
+                            .show();
+                });
+
+        boolean hasKey = !prefs.getApiKey().isEmpty();
+        actionListRow(ctrlCard, "Clear Saved API Key",
+                hasKey ? "Removes your key from device-private storage" : "No API key saved",
+                hasKey ? pal.dangerText : pal.textSecondary, () -> {
+                    if (prefs.getApiKey().isEmpty()) {
+                        Toast.makeText(this, "No API key is currently saved.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                            : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                            .setTitle("Clear Saved API Key?")
+                            .setMessage("Removes your Vision AI API key from local app storage immediately.")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Clear", (d, w) -> {
+                                prefs.clearApiKey();
+                                Toast.makeText(this, "API key cleared.", Toast.LENGTH_SHORT).show();
+                                buildUi();
+                                loadSettingsValues();
+                            })
+                            .show();
+                });
+
+        actionListRow(ctrlCard, "Privacy Policy", "Summary of RAM-only processing & per-mode rules", pal.textPrimary,
+                () -> showInfoDialog("Privacy Policy",
+                        "• Screen frames are captured ONLY after you start the overlay and approve Android's prompt.\n\n"
+                                + "• Frames live temporarily in RAM and are NEVER recorded, saved, or sent to any developer server.\n\n"
+                                + "• Offline AI runs 100% on-device after downloading public Apache 2.0 models (verified via SHA-256).\n\n"
+                                + "• Online Free sends only extracted text strings (never images) over HTTPS to translate.googleapis.com.\n\n"
+                                + "• Vision AI sends downscaled images directly to your chosen provider over HTTPS. Gemini keys use the x-goog-api-key header (never URL query strings), stored locally with allowBackup=false and excluded from Android 12+ cloud backups.\n\n"
+                                + "• 60-page cache + 100-bubble text memory clear when the overlay stops.\n\n"
+                                + "Full policy:\n" + getString(R.string.privacy_policy_url)));
+
+        actionListRow(ctrlCard, "Permissions & Data Safety", "Why each permission is requested", pal.textPrimary,
+                () -> showInfoDialog("Permissions & Data Safety",
+                        "• SYSTEM_ALERT_WINDOW — draws the floating 文A button and translated speech bubbles.\n"
+                                + "• FOREGROUND_SERVICE_MEDIA_PROJECTION — reads visible screen frames in RAM while reading.\n"
+                                + "• INTERNET / ACCESS_NETWORK_STATE — HTTPS-only translation calls & one-time model downloads.\n"
+                                + "• POST_NOTIFICATIONS — ongoing status notification with a one-tap Stop button.\n\n"
+                                + "Cleartext HTTP traffic is blocked app-wide via network_security_config.xml. Protected (FLAG_SECURE) screens are skipped automatically."));
+
+        actionListRow(ctrlCard, "Open-Source & SDK Licenses", "LiteRT-LM, Qwen3, Hy-MT2, ML Kit", pal.textPrimary,
+                () -> showInfoDialog("Open-Source & SDK Attribution",
+                        "• Google AI Edge LiteRT-LM (Apache 2.0)\n"
+                                + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
+                                + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
+                                + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n\n"
+                                + "Manga Translate Overlay v2.5.0 (targetSdk 35)\n"
+                                + "Zero ad or tracking SDKs bundled."));
+
+        actionListRow(ctrlCard, "Open Hosted Privacy Policy ↗", "View full document on GitHub in your browser", ACCENT_VISION, () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.privacy_policy_url))));
+            } catch (Throwable t) {
+                Toast.makeText(this, "No browser app found to open link.", Toast.LENGTH_SHORT).show();
+            }
+        });
 
         TextView footer = new TextView(this);
-        footer.setText("No ads • No developer servers • Local key storage (allowBackup=false)");
+        footer.setText("Manga Translate Overlay v2.5.0 • HTTPS-only • No backup • Zero tracking");
         footer.setTextColor(pal.textSecondary);
         footer.setTextSize(11f);
         footer.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         fLp.topMargin = dp(8);
-        legalCard.addView(footer, fLp);
+        ctrlCard.addView(footer, fLp);
+    }
+
+    private void trustPromiseRow(LinearLayout parent, String titleText, String descText, String chipText, int chipAccent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(roundBox(pal.inputBg, pal.inputBorder, 12));
+        row.setPadding(dp(11), dp(9), dp(11), dp(9));
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(titleText);
+        t.setTextColor(pal.textPrimary);
+        t.setTextSize(12.5f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        textCol.addView(t);
+
+        TextView d = new TextView(this);
+        d.setText(descText);
+        d.setTextColor(pal.textSecondary);
+        d.setTextSize(11f);
+        d.setLineSpacing(dp(1.2f), 1.05f);
+        textCol.addView(d);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView chip = new TextView(this);
+        chip.setText(chipText);
+        chip.setTextColor(Color.WHITE);
+        chip.setTextSize(9.5f);
+        chip.setTypeface(Typeface.DEFAULT_BOLD);
+        chip.setBackground(roundBox(chipAccent, 0, 8));
+        chip.setPadding(dp(7), dp(3), dp(7), dp(3));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cLp.leftMargin = dp(8);
+        row.addView(chip, cLp);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(7);
+        parent.addView(row, lp);
+    }
+
+    private void dataFlowRow(LinearLayout parent, String modeTitle, String flowDesc, boolean active, int accent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackground(roundBox(pal.inputBg, active ? accent : pal.inputBorder, 12));
+        row.setPadding(dp(11), dp(9), dp(11), dp(9));
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(modeTitle);
+        t.setTextColor(pal.textPrimary);
+        t.setTextSize(12.5f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (active) {
+            TextView b = new TextView(this);
+            b.setText("ACTIVE");
+            b.setTextColor(Color.WHITE);
+            b.setTextSize(9.5f);
+            b.setTypeface(Typeface.DEFAULT_BOLD);
+            b.setBackground(roundBox(accent, 0, 8));
+            b.setPadding(dp(7), dp(2), dp(7), dp(2));
+            hdr.addView(b);
+        }
+        row.addView(hdr);
+
+        TextView d = new TextView(this);
+        d.setText(flowDesc);
+        d.setTextColor(pal.textSecondary);
+        d.setTextSize(11f);
+        d.setLineSpacing(dp(1.2f), 1.05f);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dLp.topMargin = dp(3);
+        row.addView(d, dLp);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(7);
+        parent.addView(row, lp);
+    }
+
+    private void actionListRow(LinearLayout parent, String titleText, String descText, int titleColor, Runnable onTap) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(roundBox(pal.inputBg, pal.inputBorder, 12));
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setOnClickListener(v -> onTap.run());
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(titleText);
+        t.setTextColor(titleColor);
+        t.setTextSize(13f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        textCol.addView(t);
+
+        TextView d = new TextView(this);
+        d.setText(descText);
+        d.setTextColor(pal.textSecondary);
+        d.setTextSize(11f);
+        textCol.addView(d);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView chev = new TextView(this);
+        chev.setText("▸");
+        chev.setTextColor(pal.textSecondary);
+        chev.setTextSize(14f);
+        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chLp.leftMargin = dp(8);
+        row.addView(chev, chLp);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(7);
+        parent.addView(row, lp);
+    }
+
+    private void refreshLanguageTrustStrip() {
+        if (langTrustWrap == null || tvLangTrustBadge == null || tvLangTrustTitle == null || tvLangTrustDetail == null) {
+            return;
+        }
+        List<String> enabled = new ArrayList<>();
+        for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
+            if (Boolean.TRUE.equals(selectedSourceLangs.get(sl.code))) {
+                enabled.add(sl.code);
+            }
+        }
+        if (enabled.isEmpty()) enabled.add("ja");
+        String tgt = (spTarget != null && spTarget.getSelectedItemPosition() >= 0
+                && spTarget.getSelectedItemPosition() < TARGET_LANGS.length)
+                ? TARGET_LANGS[spTarget.getSelectedItemPosition()]
+                : prefs.getTargetLang();
+
+        LanguageSupportMatrix.TrustReport report =
+                LanguageSupportMatrix.buildReport(selectedMode, enabled, tgt);
+        int badgeColor;
+        String badgeLabel;
+        if (report.status == LanguageSupportMatrix.STATUS_WARN) {
+            badgeColor = 0xFFDC2626;
+            badgeLabel = "ACTION";
+        } else if (report.status == LanguageSupportMatrix.STATUS_PARTIAL) {
+            badgeColor = 0xFFD97706;
+            badgeLabel = "NOTICE";
+        } else {
+            badgeColor = AppPrefs.MODE_OFFLINE.equals(selectedMode)
+                    ? ACCENT_OFFLINE
+                    : (AppPrefs.MODE_NOKEY.equals(selectedMode) ? ACCENT_NOKEY : ACCENT_VISION);
+            badgeLabel = AppPrefs.MODE_OFFLINE.equals(selectedMode) ? "OFFLINE" : "PRIVACY";
+        }
+        langTrustWrap.setBackground(roundBox(pal.inputBg, badgeColor, 12));
+        tvLangTrustBadge.setText(badgeLabel);
+        tvLangTrustBadge.setTextColor(Color.WHITE);
+        tvLangTrustBadge.setBackground(roundBox(badgeColor, 0, 6));
+        tvLangTrustTitle.setText(report.headline);
+        tvLangTrustDetail.setText(report.detail);
     }
 
     private void updateThemeTabsUi() {
@@ -1263,6 +1708,7 @@ public final class MainActivity extends Activity {
         visionCard.setVisibility(isVision ? View.VISIBLE : View.GONE);
         nokeyCard.setVisibility(isNoKey ? View.VISIBLE : View.GONE);
         offlineCard.setVisibility(isOffline ? View.VISIBLE : View.GONE);
+        refreshLanguageTrustStrip();
     }
 
     private void refreshOfflineStatus() {
@@ -1559,6 +2005,7 @@ public final class MainActivity extends Activity {
         }
         if (labels.isEmpty()) {
             tvSelectedLangsSummary.setText("Active (1): Japanese");
+            refreshLanguageTrustStrip();
             return;
         }
         StringBuilder sb = new StringBuilder();
@@ -1572,6 +2019,7 @@ public final class MainActivity extends Activity {
             sb.append(" +").append(labels.size() - shown).append(" more");
         }
         tvSelectedLangsSummary.setText(sb.toString());
+        refreshLanguageTrustStrip();
     }
 
     private void showSourceLangPickerDialog() {
