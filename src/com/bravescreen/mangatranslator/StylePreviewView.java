@@ -90,11 +90,21 @@ public final class StylePreviewView extends View {
 
     public static Layout.Alignment resolveAlignment(BubbleStyle style) {
         switch (style.textAlign) {
-            case BubbleStyle.ALIGN_LEFT: return Layout.Alignment.ALIGN_NORMAL;
-            case BubbleStyle.ALIGN_RIGHT: return Layout.Alignment.ALIGN_OPPOSITE;
+            case BubbleStyle.ALIGN_LEFT:
+            case BubbleStyle.ALIGN_JUSTIFY:
+                return Layout.Alignment.ALIGN_NORMAL;
+            case BubbleStyle.ALIGN_RIGHT:
+                return Layout.Alignment.ALIGN_OPPOSITE;
             case BubbleStyle.ALIGN_CENTER:
-            default: return Layout.Alignment.ALIGN_CENTER;
+            default:
+                return Layout.Alignment.ALIGN_CENTER;
         }
+    }
+
+    public static int resolveJustificationMode(BubbleStyle style) {
+        return style.textAlign == BubbleStyle.ALIGN_JUSTIFY
+                ? Layout.JUSTIFICATION_MODE_INTER_WORD
+                : Layout.JUSTIFICATION_MODE_NONE;
     }
 
     /** Shared outline + fill StaticLayout renderer so preview and live overlay match pixel-for-pixel. */
@@ -221,6 +231,7 @@ public final class StylePreviewView extends View {
 
         String displayText = style.applyTextFormat(translated, false);
         Layout.Alignment align = resolveAlignment(style);
+        int justMode = resolveJustificationMode(style);
         float spacingMult = style.lineSpacingMultiplier();
 
         textPaint.setTypeface(resolveTypeface(style));
@@ -239,6 +250,7 @@ public final class StylePreviewView extends View {
             StaticLayout cand = StaticLayout.Builder
                     .obtain(displayText, 0, displayText.length(), textPaint, innerW)
                     .setAlignment(align)
+                    .setJustificationMode(justMode)
                     .setLineSpacing(0f, spacingMult)
                     .setIncludePad(false)
                     .build();
@@ -254,6 +266,7 @@ public final class StylePreviewView extends View {
             best = StaticLayout.Builder
                     .obtain(displayText, 0, displayText.length(), textPaint, innerW)
                     .setAlignment(align)
+                    .setJustificationMode(justMode)
                     .setLineSpacing(0f, Math.min(spacingMult, 1.04f))
                     .setIncludePad(false)
                     .build();

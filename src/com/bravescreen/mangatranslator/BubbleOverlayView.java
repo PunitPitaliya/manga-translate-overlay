@@ -301,6 +301,7 @@ public final class BubbleOverlayView extends View {
         float lo = sp(Math.min(minSp, maxSp));
         float hi = sp(Math.max(minSp, maxSp));
         Layout.Alignment align = StylePreviewView.resolveAlignment(style);
+        int justMode = StylePreviewView.resolveJustificationMode(style);
         float spacingMult = style.lineSpacingMultiplier();
         StaticLayout best = null;
         for (int iter = 0; iter < 8; iter++) {
@@ -309,6 +310,7 @@ public final class BubbleOverlayView extends View {
             StaticLayout candidate = StaticLayout.Builder
                     .obtain(text, 0, text.length(), textPaint, maxW)
                     .setAlignment(align)
+                    .setJustificationMode(justMode)
                     .setLineSpacing(0f, spacingMult)
                     .setIncludePad(false)
                     .build();
@@ -324,6 +326,7 @@ public final class BubbleOverlayView extends View {
         return StaticLayout.Builder
                 .obtain(text, 0, text.length(), textPaint, maxW)
                 .setAlignment(align)
+                .setJustificationMode(justMode)
                 .setLineSpacing(0f, Math.min(spacingMult, 1.04f))
                 .setIncludePad(false)
                 .build();

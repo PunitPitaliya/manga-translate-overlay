@@ -110,7 +110,7 @@ public final class MainActivity extends Activity {
     };
     private static final String[] TEXT_STYLE_LABELS = {"Regular", "Bold", "Italic", "Bold Italic"};
     private static final String[] CORNER_STYLE_LABELS = {"Auto (by shape)", "Pill / Oval", "Soft Rounded", "Sharp Box"};
-    private static final String[] TEXT_ALIGN_LABELS = {"Center", "Left", "Right"};
+    private static final String[] TEXT_ALIGN_LABELS = {"Center", "Left", "Right", "Justify"};
     private static final String[] LINE_SPACING_LABELS = {"Tight", "Normal", "Airy"};
 
     private static final int ACCENT_VISION = 0xFFFB542B;
@@ -642,7 +642,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.5.1");
+        verChip.setText("v2.5.2");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -738,6 +738,7 @@ public final class MainActivity extends Activity {
         tvStatus.setText("Best accuracy for stylized vertical manga, furigana, SFX, Thai, Bengali, Tamil, Telugu, Russian/Ukrainian, and Arabic/Persian/Urdu.");
         tvStatus.setTextColor(pal.statusAccent);
         tvStatus.setTextSize(12f);
+        justify(tvStatus);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         stLp.topMargin = dp(8);
@@ -770,6 +771,7 @@ public final class MainActivity extends Activity {
         nkDesc.setTextColor(pal.textBody);
         nkDesc.setTextSize(12.5f);
         nkDesc.setLineSpacing(dp(2), 1.1f);
+        justify(nkDesc);
         nkCard.addView(nkDesc);
 
         // Card 1C: 100% Offline AI
@@ -783,6 +785,7 @@ public final class MainActivity extends Activity {
         offIntro.setTextColor(pal.textBody);
         offIntro.setTextSize(12f);
         offIntro.setLineSpacing(dp(2), 1.08f);
+        justify(offIntro);
         offCard.addView(offIntro);
 
         label(offCard, "Offline translation model");
@@ -804,6 +807,7 @@ public final class MainActivity extends Activity {
         tvOfflineStatus.setText("Checking local models...");
         tvOfflineStatus.setTextColor(pal.infoAccent);
         tvOfflineStatus.setTextSize(12f);
+        justify(tvOfflineStatus);
         LinearLayout.LayoutParams osLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         osLp.topMargin = dp(8);
@@ -1000,6 +1004,7 @@ public final class MainActivity extends Activity {
         tvLangTrustDetail.setTextColor(pal.textSecondary);
         tvLangTrustDetail.setTextSize(11f);
         tvLangTrustDetail.setLineSpacing(dp(1.2f), 1.05f);
+        justify(tvLangTrustDetail);
         LinearLayout.LayoutParams ltdLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ltdLp.topMargin = dp(4);
@@ -1024,6 +1029,7 @@ public final class MainActivity extends Activity {
         autoHint.setTextColor(pal.textSecondary);
         autoHint.setTextSize(11.5f);
         autoHint.setLineSpacing(dp(1.5f), 1.05f);
+        justify(autoHint);
         LinearLayout.LayoutParams ahLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ahLp.topMargin = dp(8);
@@ -1077,6 +1083,7 @@ public final class MainActivity extends Activity {
         tip.setTextColor(pal.textSecondary);
         tip.setTextSize(11.5f);
         tip.setLineSpacing(dp(1.5f), 1.06f);
+        justify(tip);
         LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tipLp.topMargin = dp(10);
@@ -1162,6 +1169,7 @@ public final class MainActivity extends Activity {
             themeHint.setTextColor(pal.textSecondary);
             themeHint.setTextSize(12f);
             themeHint.setLineSpacing(dp(1.5f), 1.08f);
+            justify(themeHint);
             LinearLayout.LayoutParams thLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             thLp.topMargin = dp(10);
@@ -1390,6 +1398,7 @@ public final class MainActivity extends Activity {
         cd.setTextColor(pal.textBody);
         cd.setTextSize(11.5f);
         cd.setLineSpacing(dp(1.4f), 1.06f);
+        justify(cd);
         LinearLayout.LayoutParams cdLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cdLp.topMargin = dp(4);
@@ -1495,7 +1504,7 @@ public final class MainActivity extends Activity {
                                 + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
                                 + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
                                 + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n\n"
-                                + "Manga Translate Overlay v2.5.1 (targetSdk 35)\n"
+                                + "Manga Translate Overlay v2.5.2 (targetSdk 35)\n"
                                 + "Zero ad or tracking SDKs bundled."));
 
         actionListRow(ctrlCard, "Open Hosted Privacy Policy ↗", "View full document on GitHub in your browser", ACCENT_VISION, () -> {
@@ -1507,7 +1516,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView footer = new TextView(this);
-        footer.setText("Manga Translate Overlay v2.5.1 • HTTPS-only • No backup • Zero tracking");
+        footer.setText("Manga Translate Overlay v2.5.2 • HTTPS-only • No backup • Zero tracking");
         footer.setTextColor(pal.textSecondary);
         footer.setTextSize(11f);
         footer.setGravity(Gravity.CENTER);
@@ -1538,6 +1547,7 @@ public final class MainActivity extends Activity {
         d.setTextColor(pal.textSecondary);
         d.setTextSize(11f);
         d.setLineSpacing(dp(1.2f), 1.05f);
+        justify(d);
         textCol.addView(d);
         row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -1591,6 +1601,7 @@ public final class MainActivity extends Activity {
         d.setTextColor(pal.textSecondary);
         d.setTextSize(11f);
         d.setLineSpacing(dp(1.2f), 1.05f);
+        justify(d);
         LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dLp.topMargin = dp(3);
@@ -1623,6 +1634,7 @@ public final class MainActivity extends Activity {
         d.setText(descText);
         d.setTextColor(pal.textSecondary);
         d.setTextSize(11f);
+        justify(d);
         textCol.addView(d);
         row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -1690,13 +1702,23 @@ public final class MainActivity extends Activity {
         btnDarkMode.setTextColor(dark ? Color.WHITE : pal.buttonMutedText);
     }
 
+    /** Applies clean inter-word paragraph justification (API 26+, matches minSdk 26). */
+    private static void justify(TextView tv) {
+        if (tv != null && Build.VERSION.SDK_INT >= 26) {
+            tv.setJustificationMode(android.text.Layout.JUSTIFICATION_MODE_INTER_WORD);
+            tv.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        }
+    }
+
     private void showInfoDialog(String title, String body) {
-        new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+        AlertDialog dlg = new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
                 : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                 .setTitle(title)
                 .setMessage(body)
                 .setPositiveButton("Close", null)
                 .show();
+        View msg = dlg.findViewById(android.R.id.message);
+        if (msg instanceof TextView) justify((TextView) msg);
     }
 
     private String currentSelectedOfflineModelId() {
@@ -2253,7 +2275,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showCaptureDisclosure() {
-        new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+        AlertDialog dlg = new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
                 : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
                 .setTitle("Screen Capture Disclosure")
                 .setMessage("Manga Translate reads the visible screen temporarily in memory (RAM) only to detect comic text and overlay translations.\n\n"
@@ -2263,6 +2285,8 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Continue", (d, w) -> requestScreenCapture())
                 .show();
+        View msg = dlg.findViewById(android.R.id.message);
+        if (msg instanceof TextView) justify((TextView) msg);
     }
 
     private void requestScreenCapture() {

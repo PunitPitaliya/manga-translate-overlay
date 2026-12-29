@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.5.1`)
+## Direct Download (`v2.5.2`)
 
-- **Android 14/15 APK (`arm64-v8a`, `58,513,883` bytes):**
+- **Android 14/15 APK (`arm64-v8a`, `58,513,884` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `5e43d6534b47cba11eefa9a8c1d00c94ccf2ccc8e69202a0f9f44beaf2bc073c`
-- **Google Play Store Bundle (`.aab`, `29,228,807` bytes — splits enabled):**
+  SHA-256: `9267350b78084faa083df8ce3ce42b36ccbd5e59d6c9a3200d52ba47055cbc60`
+- **Google Play Store Bundle (`.aab`, `29,229,228` bytes — splits enabled):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `5557e875fd9cab114110179963425309f0f05bef9d4e57a86e5350adf564bdfd`
+  SHA-256: `81095d73f7d3f2dfa1ff8f51caec94b1316d65c8dd0e12726fd04917c2d1a232`
 - **Privacy Policy (Play Console URL):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Play Store Submission Guide (copy, Data Safety, MediaProjection declaration):**
@@ -19,9 +19,13 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.5.0` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
+Installs right over `v1.0.0–v2.5.1` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
 
-## What's New in `v2.5.1` (Startup Crash Hotfix)
+## What's New in `v2.5.2`
+- **Justified text paragraphs across the app:** applied Android's native inter-word justification (`JUSTIFICATION_MODE_INTER_WORD`, `HYPHENATION_FREQUENCY_NONE`, API 26+) to every multi-line description, hint, Trust & Privacy row, Language Trust detail, and Privacy / Screen Capture Disclosure dialog.
+- **New `Justify` option for translated bubbles:** added `Justify` (`BubbleStyle.ALIGN_JUSTIFY`) as the 4th option in **`⚙ Settings → Style → Text align`**, wired into both live `StylePreviewView` and `BubbleOverlayView`.
+
+## Previous Highlights (`v2.5.1` — Startup Crash Hotfix)
 - **Fixed immediate crash on launch introduced in `v2.5.0`:** disabled R8 `minifyEnabled` / `shrinkResources` after confirming R8 stripped `com.google.firebase.components.ComponentRegistrar` (required at launch by `MlKitInitProvider`) and emitted Kotlin metadata parse warnings against `litertlm-android:0.19.1`. Added explicit keep rules for `ComponentRegistrar`, `androidx.startup`, `emoji2`, `lifecycle`, and `datatransport` in `proguard-rules.pro` for future re-enablement once tested on a physical phone.
 - **Android 8–12 Predictive Back safety:** isolated `android.window.OnBackInvokedCallback` inside a lazy `MainActivity.BackInvokedHelper` class loaded only on Android 13+ (API 33+).
 - Retains all `v2.5.0` **Trust & Privacy**, **Language Trust strip**, `x-goog-api-key` header hardening, `data_extraction_rules.xml`, `backup_rules.xml`, `network_security_config.xml`, adaptive icons, and AAB splits.

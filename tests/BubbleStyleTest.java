@@ -72,6 +72,11 @@ public final class BubbleStyleTest {
         ok(sum.contains("Casual") && sum.contains("CAPS") && sum.contains("Outline")
                 && sum.contains("Left") && sum.contains("Airy"), "summary reflects active formats: " + sum);
 
+        BubbleStyle justified = new BubbleStyle(1f, 1f, BubbleStyle.FONT_SERIF, BubbleStyle.STYLE_NORMAL,
+                BubbleStyle.CORNER_AUTO, true, false, false, BubbleStyle.ALIGN_JUSTIFY, BubbleStyle.SPACING_NORMAL);
+        ok(justified.textAlign == BubbleStyle.ALIGN_JUSTIFY, "preserves justify alignment");
+        ok(justified.summaryLabel().contains("Justify"), "summary reflects Justify: " + justified.summaryLabel());
+
         System.out.println("BubbleStyleTest PASSED (" + passed + " assertions)");
     }
 }

@@ -28,6 +28,7 @@ public final class BubbleStyle {
     public static final int ALIGN_CENTER = 0;
     public static final int ALIGN_LEFT = 1;
     public static final int ALIGN_RIGHT = 2;
+    public static final int ALIGN_JUSTIFY = 3;
 
     public static final int SPACING_TIGHT = 0;
     public static final int SPACING_NORMAL = 1;
@@ -85,7 +86,7 @@ public final class BubbleStyle {
         this.matchOrigSize = matchOrigSize;
         this.allCaps = allCaps;
         this.textOutline = textOutline;
-        this.textAlign = (textAlign >= 0 && textAlign <= ALIGN_RIGHT) ? textAlign : ALIGN_CENTER;
+        this.textAlign = (textAlign >= 0 && textAlign <= ALIGN_JUSTIFY) ? textAlign : ALIGN_CENTER;
         this.lineSpacingMode = (lineSpacingMode >= 0 && lineSpacingMode <= SPACING_AIRY) ? lineSpacingMode : SPACING_NORMAL;
     }
 
@@ -215,6 +216,7 @@ public final class BubbleStyle {
         if (textOutline) sb.append(" • Outline");
         if (textAlign == ALIGN_LEFT) sb.append(" • Left");
         else if (textAlign == ALIGN_RIGHT) sb.append(" • Right");
+        else if (textAlign == ALIGN_JUSTIFY) sb.append(" • Justify");
         if (lineSpacingMode == SPACING_TIGHT) sb.append(" • Tight");
         else if (lineSpacingMode == SPACING_AIRY) sb.append(" • Airy");
         return sb.toString();
