@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.3.0`)
+## Direct Download (`v2.3.1`)
 
-- **Android 14/15 APK (`arm64-v8a`, `58,743,447` bytes):**
+- **Android 14/15 APK (`arm64-v8a`, `58,743,464` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `171be9ebd48e07c3cf33ef0cfdf0af386fbb32a3bb6eaa628ed6e692ab686065`
-- **Google Play Store Bundle (`.aab`, `29,281,764` bytes):**
+  SHA-256: `27c58f2240e4aa02609ac85be9f219074cc17d694dc84486135fec1ac4008aa2`
+- **Google Play Store Bundle (`.aab`, `29,282,787` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `cbe82d16f84c0af666ba5922053678bb3726ccdcba7487ff442b385a382de4d0`
+  SHA-256: `3160251020b06b5eb2c6872a151cece36f44d07c58aad2275630352a955e6fb0`
 - **Privacy Policy (for Play Console listing):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Brave Extension CRX3 (`1.102+` / Nightly):**
@@ -17,9 +17,16 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.2.1` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
+Installs right over `v1.0.0–v2.3.0` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
 
-## What's New in `v2.3.0`
+## What's New in `v2.3.1`
+- **Dedicated `⚙ Settings` screen:** replaces the top-right Light/Night pill on the main screen with **`⚙ Settings`**, giving the home screen a cleaner layout while grouping:
+  - **Light Mode & Dark Mode** live switcher tabs
+  - **Appearance (`Box & Text Style` with Live Preview)** — saves every change immediately
+  - **Trust & Transparency (`About & Privacy`)** — Privacy Policy, Data Safety, and Open-Source Licenses dialogs
+- Supports `← Back` and the system Back button, while preserving unsaved inputs and active model downloads.
+
+## Previous Highlights (`v2.3.0`)
 
 ### 1. Maximum-Speed Translation Pipeline + 3 New High-Speed Models
 - **3 new verified public Apache 2.0 offline models** (resumable HF download, zero login):

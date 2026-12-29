@@ -124,7 +124,6 @@ public final class MainActivity extends Activity {
     private String lastProgressText = "";
 
     // Mode tabs & cards
-    private Button btnThemeToggle;
     private Button btnModeVision;
     private Button btnModeNoKey;
     private Button btnModeOffline;
@@ -152,7 +151,14 @@ public final class MainActivity extends Activity {
     private Button btnDownloadMlKit;
     private TextView tvMlKitPacks;
 
-    // Live style preview fields
+    // Navigation & Settings state
+    private boolean showingSettings = false;
+    private boolean bindingSettings = false;
+    private Button btnSettings;
+    private Button btnLightMode;
+    private Button btnDarkMode;
+
+    // Live style preview fields (Settings screen)
     private StylePreviewView stylePreview;
     private SeekBar sbBoxSize;
     private TextView tvBoxSizeVal;
@@ -183,10 +189,14 @@ public final class MainActivity extends Activity {
         pal = ThemePalette.of(prefs.isNightMode());
         applySystemBars();
         buildUi();
-        loadValues();
-        updateModeUi();
-        refreshOfflineStatus();
-        updateStateUi();
+        if (showingSettings) {
+            loadSettingsValues();
+        } else {
+            loadValues();
+            updateModeUi();
+            refreshOfflineStatus();
+            updateStateUi();
+        }
     }
 
     @Override
@@ -195,21 +205,39 @@ public final class MainActivity extends Activity {
         isVisible = true;
         boolean prefNight = prefs.isNightMode();
         if (prefNight != pal.isNight) {
-            saveValues();
+            if (showingSettings) saveSettingsValues();
+            else saveValues();
             pal = ThemePalette.of(prefNight);
             applySystemBars();
             buildUi();
-            loadValues();
-            updateModeUi();
+            if (showingSettings) {
+                loadSettingsValues();
+            } else {
+                loadValues();
+                updateModeUi();
+                restoreDownloadUiIfActive();
+            }
         }
-        refreshOfflineStatus();
-        updateStateUi();
+        if (!showingSettings) {
+            refreshOfflineStatus();
+            updateStateUi();
+        }
     }
 
     @Override
     protected void onPause() {
         isVisible = false;
         super.onPause();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (showingSettings) {
+            closeSettings();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
@@ -246,15 +274,48 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void toggleThemeLive() {
-        saveValues();
-        boolean nextNight = !pal.isNight;
+    private void openSettings() {
+        if (!showingSettings) {
+            saveValues();
+        }
+        showingSettings = true;
+        buildUi();
+        loadSettingsValues();
+    }
+
+    private void closeSettings() {
+        if (showingSettings) {
+            saveSettingsValues();
+        }
+        showingSettings = false;
+        buildUi();
+        loadValues();
+        updateModeUi();
+        restoreDownloadUiIfActive();
+        refreshOfflineStatus();
+        updateStateUi();
+    }
+
+    private void applyThemeLive(boolean nextNight) {
+        if (nextNight == pal.isNight) return;
+        if (showingSettings) saveSettingsValues();
+        else saveValues();
         prefs.setNightMode(nextNight);
         pal = ThemePalette.of(nextNight);
         applySystemBars();
         buildUi();
-        loadValues();
-        updateModeUi();
+        if (showingSettings) {
+            loadSettingsValues();
+        } else {
+            loadValues();
+            updateModeUi();
+            restoreDownloadUiIfActive();
+            refreshOfflineStatus();
+            updateStateUi();
+        }
+    }
+
+    private void restoreDownloadUiIfActive() {
         if (isDownloadingModel && pbOffline != null && tvOfflineStatus != null) {
             spOfflineModel.setEnabled(false);
             pbOffline.setVisibility(View.VISIBLE);
@@ -264,8 +325,6 @@ public final class MainActivity extends Activity {
             btnDeleteModel.setVisibility(View.GONE);
             if (!lastProgressText.isEmpty()) tvOfflineStatus.setText(lastProgressText);
         }
-        refreshOfflineStatus();
-        updateStateUi();
     }
 
     private int dp(float v) {
@@ -479,7 +538,13 @@ public final class MainActivity extends Activity {
             return insets;
         });
 
-        // Modern Material-style Top App Bar with Brand Badge + Live Light/Night Mode Pill
+        if (showingSettings) {
+            buildSettingsScreen(root);
+            setContentView(sv);
+            return;
+        }
+
+        // Modern Material-style Top App Bar with Brand Badge + Settings Pill (contains Theme, Appearance & Privacy)
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -512,7 +577,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.3");
+        verChip.setText("v2.3.1");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -532,16 +597,16 @@ public final class MainActivity extends Activity {
 
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        btnThemeToggle = new Button(this);
-        btnThemeToggle.setText(pal.isNight ? "☀ Light" : "🌙 Night");
-        btnThemeToggle.setAllCaps(false);
-        btnThemeToggle.setTextSize(12f);
-        btnThemeToggle.setTypeface(Typeface.DEFAULT_BOLD);
-        btnThemeToggle.setTextColor(pal.buttonMutedText);
-        btnThemeToggle.setBackground(roundBox(pal.cardBg, pal.cardBorder, 18));
-        btnThemeToggle.setPadding(dp(12), 0, dp(12), 0);
-        btnThemeToggle.setOnClickListener(v -> toggleThemeLive());
-        header.addView(btnThemeToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        btnSettings = new Button(this);
+        btnSettings.setText("⚙ Settings");
+        btnSettings.setAllCaps(false);
+        btnSettings.setTextSize(12f);
+        btnSettings.setTypeface(Typeface.DEFAULT_BOLD);
+        btnSettings.setTextColor(pal.buttonMutedText);
+        btnSettings.setBackground(roundBox(pal.cardBg, pal.cardBorder, 18));
+        btnSettings.setPadding(dp(12), 0, dp(12), 0);
+        btnSettings.setOnClickListener(v -> openSettings());
+        header.addView(btnSettings, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
         root.addView(header, hdrLp);
 
         // Card 0: 3-Way Translation Mode Selector
@@ -784,95 +849,6 @@ public final class MainActivity extends Activity {
         label(langCard, "Capture sharpness (lower = faster)");
         spQuality = styledSpinner(langCard, QUALITIES);
 
-        // Card 2B: Box & Text Style with Live Interactive Example Preview
-        LinearLayout styleCard = card(root);
-        sectionEyebrow(styleCard, "Appearance");
-        LinearLayout styleHdr = new LinearLayout(this);
-        styleHdr.setOrientation(LinearLayout.HORIZONTAL);
-        styleHdr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView styleTitle = new TextView(this);
-        styleTitle.setText("Box & Text Style");
-        styleTitle.setTextColor(pal.textPrimary);
-        styleTitle.setTextSize(16f);
-        styleTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        styleHdr.addView(styleTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button btnResetStyle = makeMiniChip("Reset");
-        btnResetStyle.setOnClickListener(v -> {
-            sbBoxSize.setProgress(25);
-            sbTextSize.setProgress(30);
-            spFontFamily.setSelection(BubbleStyle.FONT_SANS);
-            spTextStyle.setSelection(BubbleStyle.STYLE_BOLD);
-            spCornerStyle.setSelection(BubbleStyle.CORNER_AUTO);
-            cbMatchOrigSize.setChecked(true);
-            refreshStylePreview();
-        });
-        styleHdr.addView(btnResetStyle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
-        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        shLp.bottomMargin = dp(10);
-        styleCard.addView(styleHdr, shLp);
-
-        stylePreview = new StylePreviewView(this);
-        LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(138));
-        prevLp.bottomMargin = dp(8);
-        styleCard.addView(stylePreview, prevLp);
-
-        tvBoxSizeVal = new TextView(this);
-        sbBoxSize = sliderRow(styleCard, "Box Size", tvBoxSizeVal, 60, 25); // 75%..135%
-
-        tvTextSizeVal = new TextView(this);
-        sbTextSize = sliderRow(styleCard, "Text Size", tvTextSizeVal, 75, 30); // 70%..145%
-
-        LinearLayout fontRow = new LinearLayout(this);
-        fontRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout famCol = new LinearLayout(this);
-        famCol.setOrientation(LinearLayout.VERTICAL);
-        label(famCol, "Font");
-        spFontFamily = styledSpinner(famCol, FONT_FAMILY_LABELS);
-        LinearLayout wtCol = new LinearLayout(this);
-        wtCol.setOrientation(LinearLayout.VERTICAL);
-        label(wtCol, "Style");
-        spTextStyle = styledSpinner(wtCol, TEXT_STYLE_LABELS);
-        LinearLayout.LayoutParams halfL = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        halfL.rightMargin = dp(6);
-        fontRow.addView(famCol, halfL);
-        fontRow.addView(wtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        styleCard.addView(fontRow);
-
-        label(styleCard, "Box corners");
-        spCornerStyle = styledSpinner(styleCard, CORNER_STYLE_LABELS);
-
-        cbMatchOrigSize = makeCheck("Match original text size (keeps bubbles consistent)");
-        LinearLayout.LayoutParams moLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        moLp.topMargin = dp(8);
-        styleCard.addView(cbMatchOrigSize, moLp);
-
-        cbDark = makeCheck("Dark speech bubbles (AMOLED / night reading)");
-        LinearLayout.LayoutParams darkLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        darkLp.topMargin = dp(2);
-        styleCard.addView(cbDark, darkLp);
-
-        SeekBar.OnSeekBarChangeListener previewSeek = new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) { refreshStylePreview(); }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
-        };
-        sbBoxSize.setOnSeekBarChangeListener(previewSeek);
-        sbTextSize.setOnSeekBarChangeListener(previewSeek);
-
-        AdapterView.OnItemSelectedListener previewSpin = new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) { refreshStylePreview(); }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
-        };
-        spFontFamily.setOnItemSelectedListener(previewSpin);
-        spTextStyle.setOnItemSelectedListener(previewSpin);
-        spCornerStyle.setOnItemSelectedListener(previewSpin);
-        cbMatchOrigSize.setOnCheckedChangeListener((b, c) -> refreshStylePreview());
-        cbDark.setOnCheckedChangeListener((b, c) -> refreshStylePreview());
-
         // Card 3: Auto-Translate & Scroll
         LinearLayout autoCard = card(root);
         sectionEyebrow(autoCard, "Reader Controls");
@@ -940,7 +916,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView tip = new TextView(this);
-        tip.setText("Green 文A = Always translating (swipe through bubbles freely; tap = translate now; long-press = Quick Menu with Light/Night toggle & Stop).");
+        tip.setText("Green 文A = Always translating (swipe through bubbles freely; tap = translate now; long-press = Quick Menu with Light/Dark toggle & Stop). Open ⚙ Settings above for Theme, Box & Text Style, and Privacy.");
         tip.setTextColor(pal.textSecondary);
         tip.setTextSize(11.5f);
         tip.setLineSpacing(dp(1.5f), 1.06f);
@@ -949,7 +925,165 @@ public final class MainActivity extends Activity {
         tipLp.topMargin = dp(10);
         runCard.addView(tip, tipLp);
 
-        // Card 5: Play Store Transparency — Privacy Policy, Data Safety & Licenses
+        setContentView(sv);
+    }
+
+    /** Dedicated Settings screen housing Light/Dark Mode, Appearance (Box & Text Style), and Trust & Transparency. */
+    private void buildSettingsScreen(LinearLayout root) {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdrLp.bottomMargin = dp(14);
+
+        Button btnBack = new Button(this);
+        btnBack.setText("← Back");
+        btnBack.setAllCaps(false);
+        btnBack.setTextSize(12.5f);
+        btnBack.setTypeface(Typeface.DEFAULT_BOLD);
+        btnBack.setTextColor(pal.buttonMutedText);
+        btnBack.setBackground(roundBox(pal.cardBg, pal.cardBorder, 18));
+        btnBack.setPadding(dp(12), 0, dp(12), 0);
+        btnBack.setOnClickListener(v -> closeSettings());
+        LinearLayout.LayoutParams bkLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+        bkLp.rightMargin = dp(12);
+        header.addView(btnBack, bkLp);
+
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Settings");
+        title.setTextColor(pal.textPrimary);
+        title.setTextSize(20f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        titleCol.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Theme, appearance & privacy");
+        sub.setTextColor(pal.textSecondary);
+        sub.setTextSize(12f);
+        titleCol.addView(sub);
+
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(header, hdrLp);
+
+        // Settings Card 1: Light Mode & Dark Mode
+        LinearLayout themeCard = card(root);
+        sectionEyebrow(themeCard, "Display Theme");
+        heading(themeCard, "Light Mode & Dark Mode");
+        LinearLayout themeRow = new LinearLayout(this);
+        themeRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnLightMode = modeTab(themeRow, "☀ Light Mode", false);
+        btnDarkMode = modeTab(themeRow, "🌙 Dark Mode", true);
+        themeCard.addView(themeRow);
+        btnLightMode.setOnClickListener(v -> applyThemeLive(false));
+        btnDarkMode.setOnClickListener(v -> applyThemeLive(true));
+        updateThemeTabsUi();
+
+        // Settings Card 2: Appearance — Box & Text Style with Live Interactive Example Preview
+        LinearLayout styleCard = card(root);
+        sectionEyebrow(styleCard, "Appearance");
+        LinearLayout styleHdr = new LinearLayout(this);
+        styleHdr.setOrientation(LinearLayout.HORIZONTAL);
+        styleHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView styleTitle = new TextView(this);
+        styleTitle.setText("Box & Text Style");
+        styleTitle.setTextColor(pal.textPrimary);
+        styleTitle.setTextSize(16f);
+        styleTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        styleHdr.addView(styleTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button btnResetStyle = makeMiniChip("Reset");
+        btnResetStyle.setOnClickListener(v -> {
+            sbBoxSize.setProgress(25);
+            sbTextSize.setProgress(30);
+            spFontFamily.setSelection(BubbleStyle.FONT_SANS);
+            spTextStyle.setSelection(BubbleStyle.STYLE_BOLD);
+            spCornerStyle.setSelection(BubbleStyle.CORNER_AUTO);
+            cbMatchOrigSize.setChecked(true);
+            refreshStylePreview();
+            saveSettingsValues();
+        });
+        styleHdr.addView(btnResetStyle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shLp.bottomMargin = dp(10);
+        styleCard.addView(styleHdr, shLp);
+
+        stylePreview = new StylePreviewView(this);
+        LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(138));
+        prevLp.bottomMargin = dp(8);
+        styleCard.addView(stylePreview, prevLp);
+
+        tvBoxSizeVal = new TextView(this);
+        sbBoxSize = sliderRow(styleCard, "Box Size", tvBoxSizeVal, 60, 25); // 75%..135%
+
+        tvTextSizeVal = new TextView(this);
+        sbTextSize = sliderRow(styleCard, "Text Size", tvTextSizeVal, 75, 30); // 70%..145%
+
+        LinearLayout fontRow = new LinearLayout(this);
+        fontRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout famCol = new LinearLayout(this);
+        famCol.setOrientation(LinearLayout.VERTICAL);
+        label(famCol, "Font");
+        spFontFamily = styledSpinner(famCol, FONT_FAMILY_LABELS);
+        LinearLayout wtCol = new LinearLayout(this);
+        wtCol.setOrientation(LinearLayout.VERTICAL);
+        label(wtCol, "Style");
+        spTextStyle = styledSpinner(wtCol, TEXT_STYLE_LABELS);
+        LinearLayout.LayoutParams halfL = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        halfL.rightMargin = dp(6);
+        fontRow.addView(famCol, halfL);
+        fontRow.addView(wtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        styleCard.addView(fontRow);
+
+        label(styleCard, "Box corners");
+        spCornerStyle = styledSpinner(styleCard, CORNER_STYLE_LABELS);
+
+        cbMatchOrigSize = makeCheck("Match original text size (keeps bubbles consistent)");
+        LinearLayout.LayoutParams moLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        moLp.topMargin = dp(8);
+        styleCard.addView(cbMatchOrigSize, moLp);
+
+        cbDark = makeCheck("Dark speech bubbles (AMOLED / night reading)");
+        LinearLayout.LayoutParams darkLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        darkLp.topMargin = dp(2);
+        styleCard.addView(cbDark, darkLp);
+
+        SeekBar.OnSeekBarChangeListener previewSeek = new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                refreshStylePreview();
+                if (!bindingSettings) saveSettingsValues();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        };
+        sbBoxSize.setOnSeekBarChangeListener(previewSeek);
+        sbTextSize.setOnSeekBarChangeListener(previewSeek);
+
+        AdapterView.OnItemSelectedListener previewSpin = new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                refreshStylePreview();
+                if (!bindingSettings) saveSettingsValues();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        };
+        spFontFamily.setOnItemSelectedListener(previewSpin);
+        spTextStyle.setOnItemSelectedListener(previewSpin);
+        spCornerStyle.setOnItemSelectedListener(previewSpin);
+        cbMatchOrigSize.setOnCheckedChangeListener((b, c) -> {
+            refreshStylePreview();
+            if (!bindingSettings) saveSettingsValues();
+        });
+        cbDark.setOnCheckedChangeListener((b, c) -> {
+            refreshStylePreview();
+            if (!bindingSettings) saveSettingsValues();
+        });
+
+        // Settings Card 3: Trust & Transparency — Privacy Policy, Data Safety & Licenses
         LinearLayout legalCard = card(root);
         sectionEyebrow(legalCard, "Trust & Transparency");
         heading(legalCard, "About & Privacy");
@@ -980,7 +1114,7 @@ public final class MainActivity extends Activity {
                         + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
                         + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n"
                         + "  Note: ML Kit Translate fallback does not support Malayalam, Punjabi, Odia, or Nepali.\n\n"
-                        + "Manga Translate Overlay v2.3.0\n"
+                        + "Manga Translate Overlay v2.3.1\n"
                         + "No tracking or advertising SDKs bundled."));
 
         LinearLayout.LayoutParams lLp1 = new LinearLayout.LayoutParams(0, dp(36), 1f);
@@ -1001,8 +1135,15 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         fLp.topMargin = dp(8);
         legalCard.addView(footer, fLp);
+    }
 
-        setContentView(sv);
+    private void updateThemeTabsUi() {
+        if (btnLightMode == null || btnDarkMode == null) return;
+        boolean dark = pal.isNight;
+        btnLightMode.setBackground(roundBox(!dark ? ACCENT_VISION : pal.buttonMutedBg, 0, 12));
+        btnLightMode.setTextColor(!dark ? Color.WHITE : pal.buttonMutedText);
+        btnDarkMode.setBackground(roundBox(dark ? ACCENT_OFFLINE : pal.buttonMutedBg, 0, 12));
+        btnDarkMode.setTextColor(dark ? Color.WHITE : pal.buttonMutedText);
     }
 
     private void showInfoDialog(String title, String body) {
@@ -1021,6 +1162,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateModeUi() {
+        if (showingSettings || btnModeVision == null) return;
         boolean isVision = AppPrefs.MODE_VISION.equals(selectedMode);
         boolean isNoKey = AppPrefs.MODE_NOKEY.equals(selectedMode);
         boolean isOffline = AppPrefs.MODE_OFFLINE.equals(selectedMode);
@@ -1040,7 +1182,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshOfflineStatus() {
-        if (spOfflineModel == null || tvOfflineStatus == null) return;
+        if (showingSettings || spOfflineModel == null || tvOfflineStatus == null) return;
         String modelId = currentSelectedOfflineModelId();
         boolean isMlKitOnly = AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId);
         backendWrap.setVisibility(isMlKitOnly ? View.GONE : View.VISIBLE);
@@ -1342,7 +1484,34 @@ public final class MainActivity extends Activity {
         stylePreview.update(currentBubbleStyle(), cbDark != null && cbDark.isChecked(), pal);
     }
 
+    private void loadSettingsValues() {
+        bindingSettings = true;
+        try {
+            updateThemeTabsUi();
+            BubbleStyle st = prefs.getBubbleStyle();
+            if (sbBoxSize != null) sbBoxSize.setProgress(Math.max(0, Math.min(60, Math.round(st.boxScale * 100f) - 75)));
+            if (sbTextSize != null) sbTextSize.setProgress(Math.max(0, Math.min(75, Math.round(st.textScale * 100f) - 70)));
+            if (spFontFamily != null) spFontFamily.setSelection(st.fontFamily);
+            if (spTextStyle != null) spTextStyle.setSelection(st.textStyle);
+            if (spCornerStyle != null) spCornerStyle.setSelection(st.cornerStyle);
+            if (cbMatchOrigSize != null) cbMatchOrigSize.setChecked(st.matchOrigSize);
+            if (cbDark != null) cbDark.setChecked(prefs.isDarkBubbles());
+            refreshStylePreview();
+        } finally {
+            bindingSettings = false;
+        }
+    }
+
+    private void saveSettingsValues() {
+        if (stylePreview == null) return;
+        prefs.saveBubbleStyle(currentBubbleStyle());
+        if (cbDark != null) {
+            prefs.setDarkBubbles(cbDark.isChecked());
+        }
+    }
+
     private void loadValues() {
+        if (spProvider == null) return;
         selectedMode = prefs.getEngineMode();
 
         boolean openai = "openai".equals(prefs.getProvider());
@@ -1365,15 +1534,6 @@ public final class MainActivity extends Activity {
         for (Map.Entry<String, CheckBox> entry : langChecks.entrySet()) {
             entry.getValue().setChecked(Boolean.TRUE.equals(states.get(entry.getKey())));
         }
-        BubbleStyle st = prefs.getBubbleStyle();
-        if (sbBoxSize != null) sbBoxSize.setProgress(Math.max(0, Math.min(60, Math.round(st.boxScale * 100f) - 75)));
-        if (sbTextSize != null) sbTextSize.setProgress(Math.max(0, Math.min(75, Math.round(st.textScale * 100f) - 70)));
-        if (spFontFamily != null) spFontFamily.setSelection(st.fontFamily);
-        if (spTextStyle != null) spTextStyle.setSelection(st.textStyle);
-        if (spCornerStyle != null) spCornerStyle.setSelection(st.cornerStyle);
-        if (cbMatchOrigSize != null) cbMatchOrigSize.setChecked(st.matchOrigSize);
-        cbDark.setChecked(prefs.isDarkBubbles());
-        refreshStylePreview();
         cbAutoScroll.setChecked(prefs.isAutoScrollEnabled());
 
         String tgt = prefs.getTargetLang();
@@ -1406,6 +1566,7 @@ public final class MainActivity extends Activity {
     }
 
     private void saveValues() {
+        if (showingSettings || spProvider == null) return;
         String provider = spProvider.getSelectedItemPosition() == 1 ? "openai" : "gemini";
         String offlineModel = currentSelectedOfflineModelId();
         String offlineBackend = spOfflineBackend.getSelectedItemPosition() == 1
@@ -1431,15 +1592,15 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "At least one language required — enabled Japanese.", Toast.LENGTH_SHORT).show();
         }
         prefs.saveConfig(selectedMode, offlineModel, offlineBackend,
-                provider, key, model, base, tgt, selected, dim, cbDark.isChecked(),
+                provider, key, model, base, tgt, selected, dim, prefs.isDarkBubbles(),
                 cbAutoScroll.isChecked(), settle, sens);
         if (cbInstantPreview != null) {
             prefs.setInstantPreviewEnabled(cbInstantPreview.isChecked());
         }
-        prefs.saveBubbleStyle(currentBubbleStyle());
     }
 
     private void updateStateUi() {
+        if (showingSettings || tvPermOverlayBadge == null || tvPermNotifBadge == null) return;
         boolean hasOverlay = Settings.canDrawOverlays(this);
         tvPermOverlayBadge.setText(hasOverlay ? "GRANTED ✓" : "GRANT");
         tvPermOverlayBadge.setTextColor(hasOverlay ? pal.okText : pal.dangerText);
