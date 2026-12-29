@@ -48,16 +48,43 @@ public final class OfflineModelManager {
 
     public static final ModelSpec QWEN3_1_7B = new ModelSpec(
             AppPrefs.OFFLINE_QWEN3_1_7B,
-            "Qwen3 1.7B Natural (Recommended)",
+            "Qwen3 1.7B GPU (wi4b32)",
             "Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
             "https://huggingface.co/litert-community/Qwen3-1.7B/resolve/main/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
             977184032L,
             "2a72330b504a6596d53a2c00923c57173b10f1b83e6a541213ffec08d1fc5de8"
     );
 
+    public static final ModelSpec QWEN3_1_7B_INT8 = new ModelSpec(
+            AppPrefs.OFFLINE_QWEN3_1_7B_INT8,
+            "Qwen3 1.7B INT8 (Fast CPU+GPU)",
+            "Qwen3_1.7B.litertlm",
+            "https://huggingface.co/litert-community/Qwen3-1.7B/resolve/main/Qwen3_1.7B.litertlm",
+            1754890240L,
+            "e40599625f3e446d6522674586a40566d6a3a117af608f6e9ea46ac86d326461"
+    );
+
+    public static final ModelSpec HY_MT2_1_8B = new ModelSpec(
+            AppPrefs.OFFLINE_HY_MT2_1_8B,
+            "Hy-MT2 1.8B Translate (33 langs)",
+            "Hy-MT2-1.8B_int8.litertlm",
+            "https://huggingface.co/litert-community/Hy-MT2-1.8B/resolve/main/Hy-MT2-1.8B_int8.litertlm",
+            1827065856L,
+            "ed88f17831b0b7e1b20ea2350e931e6aa4208d9a558f07dcc8644eb94ca4ccda"
+    );
+
+    public static final ModelSpec QWEN3_0_6B_INT8 = new ModelSpec(
+            AppPrefs.OFFLINE_QWEN3_0_6B_INT8,
+            "Qwen3 0.6B INT8 (Fast CPU)",
+            "Qwen3-0.6B.litertlm",
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm",
+            613722264L,
+            "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108"
+    );
+
     public static final ModelSpec QWEN35_0_8B = new ModelSpec(
             AppPrefs.OFFLINE_QWEN35_0_8B,
-            "Qwen3 0.6B Fast (Lower RAM)",
+            "Qwen3 0.6B Turbo GPU (81 tok/s)",
             "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
             "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
             343490560L,
@@ -68,6 +95,9 @@ public final class OfflineModelManager {
 
     public static ModelSpec getSpec(String modelId) {
         if (AppPrefs.OFFLINE_QWEN35_0_8B.equals(modelId)) return QWEN35_0_8B;
+        if (AppPrefs.OFFLINE_QWEN3_0_6B_INT8.equals(modelId)) return QWEN3_0_6B_INT8;
+        if (AppPrefs.OFFLINE_HY_MT2_1_8B.equals(modelId)) return HY_MT2_1_8B;
+        if (AppPrefs.OFFLINE_QWEN3_1_7B_INT8.equals(modelId)) return QWEN3_1_7B_INT8;
         if (AppPrefs.OFFLINE_QWEN3_1_7B.equals(modelId)) return QWEN3_1_7B;
         return null;
     }

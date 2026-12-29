@@ -15,22 +15,35 @@ public final class OfflineTextParser {
 
     private OfflineTextParser() {}
 
-    /** Concise system instruction tuned for natural, punchy comic/manga dialogue on 0.8B-1.7B models. */
+    /** Compact system instruction (~40 tokens) tuned for fast prefill & natural comic dialogue. */
     public static String buildSystemInstruction(String targetLang) {
         String lang = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
-        return "You are a skilled manga and comic translator. "
-                + "Translate every numbered speech bubble into natural, idiomatic, conversational " + lang + ". "
-                + "Use surrounding bubbles on the page for speaker tone, pronouns, and slang context. "
-                + "Keep lines concise so they fit speech bubbles. "
-                + "Do NOT output notes, romaji, pinyin, or explanations. "
-                + "Output ONLY the translated lines with the exact same [N] numbering, one per line.";
+        return "Translate numbered comic bubbles into concise, natural " + lang + " dialogue using page context. "
+                + "Output ONLY [N] translated lines, no notes or romaji.";
     }
 
     /** Formats all speech bubbles from a single page together so the local LLM gets full page context. */
     public static String buildBatchPrompt(List<String> lines, String targetLang) {
         String lang = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
         StringBuilder sb = new StringBuilder(Math.max(128, lines.size() * 64));
-        sb.append("Translate these ").append(lines.size()).append(" comic bubbles into natural ").append(lang).append(":\n");
+        sb.append("To ").append(lang).append(":\n");
+        for (int i = 0; i < lines.size(); i++) {
+            String cleaned = normalizeOcrText(lines.get(i));
+            sb.append("[").append(i + 1).append("] ").append(cleaned).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    /**
+     * Single-message instruction format recommended for Tencent Hy-MT2-1.8B
+     * (translation-tuned model that expects instruction + text in one user message, no system role).
+     */
+    public static String buildHyMt2Prompt(List<String> lines, String targetLang) {
+        String lang = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
+        StringBuilder sb = new StringBuilder(Math.max(160, lines.size() * 64));
+        sb.append("Translate the following numbered manga bubbles into natural, conversational ")
+                .append(lang)
+                .append(". Keep the exact [N] numbering, one per line. Only output the translated lines without any additional explanation:\n\n");
         for (int i = 0; i < lines.size(); i++) {
             String cleaned = normalizeOcrText(lines.get(i));
             sb.append("[").append(i + 1).append("] ").append(cleaned).append('\n');

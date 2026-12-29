@@ -67,6 +67,7 @@ public final class BubbleOverlayView extends View {
     private boolean darkBubbles = false;
     private boolean nightMode = true;
     private ThemePalette palette = ThemePalette.NIGHT;
+    private BubbleStyle style = BubbleStyle.DEFAULT;
     private boolean passThrough = false;
     private String metaText = "";
     private String errorText = null;
@@ -143,6 +144,16 @@ public final class BubbleOverlayView extends View {
 
     public void setDarkBubbles(boolean dark) {
         this.darkBubbles = dark;
+        invalidate();
+    }
+
+    public void setStyle(BubbleStyle newStyle) {
+        BubbleStyle s = newStyle != null ? newStyle : BubbleStyle.DEFAULT;
+        this.style = s;
+        textPaint.setTypeface(StylePreviewView.resolveTypeface(s));
+        if (lastW > 0 && lastH > 0 && !blocks.isEmpty()) {
+            rebuildLayouts(lastW, lastH);
+        }
         invalidate();
     }
 
@@ -226,14 +237,21 @@ public final class BubbleOverlayView extends View {
         float oy = lastOy;
 
         // Small outward bleed covers punctuation/furigana strokes cleanly without leaving raw ghosts.
-        float bleed = dp(2.5f);
+        float bleed = dp(2.5f + style.extraBoxPadDp());
         float pad = dp(4f);
+        float pageMedianSp = style.matchOrigSize
+                ? BubbleStyle.medianOriginalSp(blocks, refW / density, refH / density)
+                : 0f;
+        textPaint.setTypeface(StylePreviewView.resolveTypeface(style));
+
         for (int idx = 0; idx < blocks.size(); idx++) {
             MangaBlock b = blocks.get(idx);
+            float baseW = Math.max(24f, ((b.xMax - b.xMin) / 1000f) * refW);
+            float baseH = Math.max(16f, ((b.yMax - b.yMin) / 1000f) * refH);
             float left = (b.xMin / 1000f) * refW - ox - bleed;
-            float top = (b.yMin / 1000f) * refH - oy - bleed;
+            float top = (b.yMin / 1000f) * refH - oy - bleed * 0.75f;
             float right = (b.xMax / 1000f) * refW - ox + bleed;
-            float bottom = (b.yMax / 1000f) * refH - oy + bleed;
+            float bottom = (b.yMax / 1000f) * refH - oy + bleed * 0.75f;
 
             // Clamp inside visible view without drifting box centers.
             left = Math.max(dp(1), left);
@@ -242,8 +260,8 @@ public final class BubbleOverlayView extends View {
             bottom = Math.min(h - dp(1), bottom);
 
             // Enforce minimum readable box size while keeping exact center aligned.
-            float minW = dp(38);
-            float minH = dp(22);
+            float minW = dp(38 * Math.min(style.boxScale, 1.15f));
+            float minH = dp(22 * Math.min(style.boxScale, 1.15f));
             if (right - left < minW) {
                 float cx = (left + right) / 2f;
                 left = Math.max(dp(1), cx - minW / 2f);
@@ -262,8 +280,10 @@ public final class BubbleOverlayView extends View {
             String label = useOrig && !b.orig.isEmpty() ? b.orig : b.text;
             int innerW = Math.max(18, Math.round(rect.width() - pad * 2));
             int innerH = Math.max(14, Math.round(rect.height() - pad * 2));
+            float maxSp = style.maxFontSp(b.orig, baseW / density, baseH / density, pageMedianSp);
+            float minSp = style.minFontSp();
 
-            StaticLayout layout = fitTextLayout(label, innerW, innerH);
+            StaticLayout layout = fitTextLayout(label, innerW, innerH, minSp, maxSp);
             float textY = rect.top + (rect.height() - layout.getHeight()) / 2f;
             float textX = rect.left + pad;
             rendered.add(new RenderedBubble(b, rect, layout, textX, textY));
@@ -271,11 +291,11 @@ public final class BubbleOverlayView extends View {
     }
 
     /**
-     * Binary-searches the largest text size (8.5sp..21sp) that fits inside (maxW, maxH).
+     * Binary-searches the largest text size (minSp..maxSp) that fits inside (maxW, maxH).
      */
-    private StaticLayout fitTextLayout(String text, int maxW, int maxH) {
-        float lo = sp(8.5f);
-        float hi = sp(21f);
+    private StaticLayout fitTextLayout(String text, int maxW, int maxH, float minSp, float maxSp) {
+        float lo = sp(Math.min(minSp, maxSp));
+        float hi = sp(Math.max(minSp, maxSp));
         StaticLayout best = null;
         for (int iter = 0; iter < 8; iter++) {
             float mid = (lo + hi) / 2f;
@@ -294,7 +314,7 @@ public final class BubbleOverlayView extends View {
             }
         }
         if (best != null) return best;
-        textPaint.setTextSize(sp(8.5f));
+        textPaint.setTextSize(sp(Math.min(minSp, maxSp)));
         return StaticLayout.Builder
                 .obtain(text, 0, text.length(), textPaint, maxW)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
@@ -349,15 +369,8 @@ public final class BubbleOverlayView extends View {
             float drawBottom = Math.min(h - dp(1), Math.max(rb.rect.bottom, rb.textY + rb.layout.getHeight() + dp(2.5f)));
             RectF box = new RectF(rb.rect.left, drawTop, rb.rect.right, drawBottom);
 
-            // Shape-adaptive corner radius matches comic bubble geometry cleanly.
-            float rad;
-            if ("box".equals(mb.shape)) {
-                rad = dp(3.5f);
-            } else if ("sfx".equals(mb.shape)) {
-                rad = dp(7f);
-            } else {
-                rad = Math.min(dp(22f), Math.min(box.width(), box.height()) * 0.28f);
-            }
+            // Shape-adaptive or user-selected corner radius.
+            float rad = dp(style.cornerRadiusDp(mb.shape, box.width() / density, box.height() / density));
 
             canvas.drawRoundRect(box, rad, rad, bgPaint);
             // Only draw a subtle hairline border for unmatched/dark/sfx boxes so matched bubbles blend seamlessly.

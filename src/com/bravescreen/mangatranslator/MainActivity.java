@@ -30,6 +30,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -49,11 +50,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Play-Store-ready Material-inspired setup UI with cohesive Light Mode & Night Mode,
  * edge-to-edge safe insets (Android 14/15), prominent MediaProjection disclosure,
- * Privacy Policy / Data Safety / Open-Source Licenses dialogs, and all 3 translation modes:
+ * Privacy Policy / Data Safety / Open-Source Licenses dialogs, live Box & Text Style preview,
+ * and all 3 translation modes:
  * 1) Vision AI (API key — Gemini Native / OpenAI-Compatible)
- * 2) Online Free (No key — bundled on-device ML Kit OCR + free text batching)
- * 3) 100% Offline AI (No internet — bundled ML Kit OCR + Qwen3-1.7B / Qwen3-0.6B via LiteRT-LM,
- *    plus optional ~30 MB/lang ML Kit Translate packs as instant fallback)
+ * 2) Online Free (No key — parallel on-device ML Kit OCR + free text batching)
+ * 3) 100% Offline AI (No internet — parallel ML Kit OCR + Hy-MT2 1.8B / Qwen3 via LiteRT-LM,
+ *    optional dual-pass ML Kit instant preview -> AI upgrade)
  */
 public final class MainActivity extends Activity {
     private static final int REQ_OVERLAY = 1001;
@@ -77,25 +79,34 @@ public final class MainActivity extends Activity {
     };
     private static final String[] QUALITIES = {"1024px (Fast)", "1280px (Balanced)", "1600px (Sharp)"};
     private static final int[] QUALITY_VALS = {1024, 1280, 1600};
-    private static final String[] SETTLE_LABELS = {"Fast (0.5s)", "Balanced (0.9s)", "Token-saver (1.5s)"};
-    private static final int[] SETTLE_VALS = {500, 900, 1500};
+    private static final String[] SETTLE_LABELS = {"Turbo (0.25s)", "Fast (0.5s)", "Balanced (0.9s)", "Token-saver (1.5s)"};
+    private static final int[] SETTLE_VALS = {250, 500, 900, 1500};
     private static final String[] SENS_LABELS = {"Sensitive (small scroll)", "Balanced (normal)", "Page flip (large change)"};
     private static final int[] SENS_VALS = {8, 12, 22};
 
     private static final String[] OFFLINE_MODEL_LABELS = {
-            "Qwen3 1.7B Natural (932 MB — Recommended)",
-            "Qwen3 0.6B Fast (328 MB — Lower RAM)",
-            "ML Kit Translate Only (~30 MB/lang — Instant)"
+            "Qwen3 0.6B Turbo GPU (328 MB — Fastest GPU, 81 tok/s)",
+            "Hy-MT2 1.8B Translate (1.70 GB — Dedicated 33 langs)",
+            "Qwen3 1.7B INT8 (1.63 GB — Fast CPU+GPU, Natural)",
+            "Qwen3 1.7B GPU (932 MB — Fast 1.7B GPU decode)",
+            "Qwen3 0.6B INT8 (585 MB — Fast CPU)",
+            "ML Kit Translate Only (~30 MB/lang — Instant ~100ms)"
     };
     private static final String[] OFFLINE_MODEL_IDS = {
-            AppPrefs.OFFLINE_QWEN3_1_7B,
             AppPrefs.OFFLINE_QWEN35_0_8B,
+            AppPrefs.OFFLINE_HY_MT2_1_8B,
+            AppPrefs.OFFLINE_QWEN3_1_7B_INT8,
+            AppPrefs.OFFLINE_QWEN3_1_7B,
+            AppPrefs.OFFLINE_QWEN3_0_6B_INT8,
             AppPrefs.OFFLINE_MLKIT_FAST
     };
     private static final String[] OFFLINE_BACKEND_LABELS = {
             "Auto (GPU if supported → CPU fallback)",
-            "CPU Only (4 threads)"
+            "CPU Only (multi-core)"
     };
+    private static final String[] FONT_FAMILY_LABELS = {"Sans-Serif", "Serif / Book", "Condensed (Manga)", "Monospace"};
+    private static final String[] TEXT_STYLE_LABELS = {"Regular", "Bold", "Italic", "Bold Italic"};
+    private static final String[] CORNER_STYLE_LABELS = {"Auto (by shape)", "Pill / Oval", "Soft Rounded", "Sharp Box"};
 
     private static final int ACCENT_VISION = 0xFFFB542B;
     private static final int ACCENT_NOKEY = 0xFF0E9F6E;
@@ -133,12 +144,24 @@ public final class MainActivity extends Activity {
     private Spinner spOfflineModel;
     private Spinner spOfflineBackend;
     private View backendWrap;
+    private CheckBox cbInstantPreview;
     private TextView tvOfflineStatus;
     private ProgressBar pbOffline;
     private Button btnDownloadModel;
     private Button btnDeleteModel;
     private Button btnDownloadMlKit;
     private TextView tvMlKitPacks;
+
+    // Live style preview fields
+    private StylePreviewView stylePreview;
+    private SeekBar sbBoxSize;
+    private TextView tvBoxSizeVal;
+    private SeekBar sbTextSize;
+    private TextView tvTextSizeVal;
+    private Spinner spFontFamily;
+    private Spinner spTextStyle;
+    private Spinner spCornerStyle;
+    private CheckBox cbMatchOrigSize;
 
     // Shared fields
     private Spinner spTarget;
@@ -489,7 +512,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.2.1");
+        verChip.setText("v2.3");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -626,7 +649,7 @@ public final class MainActivity extends Activity {
         heading(offCard, "100% Offline Natural AI");
 
         TextView offIntro = new TextView(this);
-        offIntro.setText("Zero API keys and zero internet after download. Bundled ML Kit OCR reads JP, KR, ZH, Devanagari (HI/MR), and 15 Latin languages; Qwen3 batches all bubbles for natural dialogue. Note: optional ML Kit Translate fallback excludes Malayalam, Punjabi, Odia, and Nepali (use Qwen3, Online Free, or Vision AI for those).");
+        offIntro.setText("Zero API keys and zero internet after download. Runs parallel ML Kit OCR (JP/KR/ZH/Devanagari HI & MR/15 Latin), pre-warms your model on start, and caches Qwen3 system prompts for max speed. Pick Qwen3 0.6B Turbo GPU (328 MB, fastest GPU), Hy-MT2 1.8B (1.70 GB, dedicated 33-lang translator), or INT8 models (fast CPU). Optional ML Kit packs exclude Malayalam, Punjabi, Odia, and Nepali.");
         offIntro.setTextColor(pal.textBody);
         offIntro.setTextSize(12f);
         offIntro.setLineSpacing(dp(2), 1.08f);
@@ -639,6 +662,11 @@ public final class MainActivity extends Activity {
         backWrap.setOrientation(LinearLayout.VERTICAL);
         label(backWrap, "Inference hardware");
         spOfflineBackend = styledSpinner(backWrap, OFFLINE_BACKEND_LABELS);
+        cbInstantPreview = makeCheck("Instant preview (ML Kit ~100ms → AI upgrade)");
+        LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ipLp.topMargin = dp(6);
+        backWrap.addView(cbInstantPreview, ipLp);
         offCard.addView(backWrap);
         backendWrap = backWrap;
 
@@ -672,7 +700,7 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "Model deleted", Toast.LENGTH_SHORT).show();
         });
 
-        label(offCard, "Fast offline fallback packs (~30 MB/language — optional)");
+        label(offCard, "Fast offline fallback / instant preview packs (~30 MB/lang)");
         tvMlKitPacks = new TextView(this);
         tvMlKitPacks.setText("Installed packs: checking...");
         tvMlKitPacks.setTextColor(pal.textSecondary);
@@ -693,10 +721,10 @@ public final class MainActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        // Card 2: Languages & Display
+        // Card 2: Languages
         LinearLayout langCard = card(root);
-        sectionEyebrow(langCard, "Languages & Display");
-        heading(langCard, "Source Languages & Bubbles");
+        sectionEyebrow(langCard, "Languages");
+        heading(langCard, "Source & Target Languages");
 
         LinearLayout presets = new LinearLayout(this);
         presets.setOrientation(LinearLayout.HORIZONTAL);
@@ -756,11 +784,94 @@ public final class MainActivity extends Activity {
         label(langCard, "Capture sharpness (lower = faster)");
         spQuality = styledSpinner(langCard, QUALITIES);
 
+        // Card 2B: Box & Text Style with Live Interactive Example Preview
+        LinearLayout styleCard = card(root);
+        sectionEyebrow(styleCard, "Appearance");
+        LinearLayout styleHdr = new LinearLayout(this);
+        styleHdr.setOrientation(LinearLayout.HORIZONTAL);
+        styleHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView styleTitle = new TextView(this);
+        styleTitle.setText("Box & Text Style");
+        styleTitle.setTextColor(pal.textPrimary);
+        styleTitle.setTextSize(16f);
+        styleTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        styleHdr.addView(styleTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button btnResetStyle = makeMiniChip("Reset");
+        btnResetStyle.setOnClickListener(v -> {
+            sbBoxSize.setProgress(25);
+            sbTextSize.setProgress(30);
+            spFontFamily.setSelection(BubbleStyle.FONT_SANS);
+            spTextStyle.setSelection(BubbleStyle.STYLE_BOLD);
+            spCornerStyle.setSelection(BubbleStyle.CORNER_AUTO);
+            cbMatchOrigSize.setChecked(true);
+            refreshStylePreview();
+        });
+        styleHdr.addView(btnResetStyle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shLp.bottomMargin = dp(10);
+        styleCard.addView(styleHdr, shLp);
+
+        stylePreview = new StylePreviewView(this);
+        LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(138));
+        prevLp.bottomMargin = dp(8);
+        styleCard.addView(stylePreview, prevLp);
+
+        tvBoxSizeVal = new TextView(this);
+        sbBoxSize = sliderRow(styleCard, "Box Size", tvBoxSizeVal, 60, 25); // 75%..135%
+
+        tvTextSizeVal = new TextView(this);
+        sbTextSize = sliderRow(styleCard, "Text Size", tvTextSizeVal, 75, 30); // 70%..145%
+
+        LinearLayout fontRow = new LinearLayout(this);
+        fontRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout famCol = new LinearLayout(this);
+        famCol.setOrientation(LinearLayout.VERTICAL);
+        label(famCol, "Font");
+        spFontFamily = styledSpinner(famCol, FONT_FAMILY_LABELS);
+        LinearLayout wtCol = new LinearLayout(this);
+        wtCol.setOrientation(LinearLayout.VERTICAL);
+        label(wtCol, "Style");
+        spTextStyle = styledSpinner(wtCol, TEXT_STYLE_LABELS);
+        LinearLayout.LayoutParams halfL = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        halfL.rightMargin = dp(6);
+        fontRow.addView(famCol, halfL);
+        fontRow.addView(wtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        styleCard.addView(fontRow);
+
+        label(styleCard, "Box corners");
+        spCornerStyle = styledSpinner(styleCard, CORNER_STYLE_LABELS);
+
+        cbMatchOrigSize = makeCheck("Match original text size (keeps bubbles consistent)");
+        LinearLayout.LayoutParams moLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        moLp.topMargin = dp(8);
+        styleCard.addView(cbMatchOrigSize, moLp);
+
         cbDark = makeCheck("Dark speech bubbles (AMOLED / night reading)");
         LinearLayout.LayoutParams darkLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        darkLp.topMargin = dp(8);
-        langCard.addView(cbDark, darkLp);
+        darkLp.topMargin = dp(2);
+        styleCard.addView(cbDark, darkLp);
+
+        SeekBar.OnSeekBarChangeListener previewSeek = new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) { refreshStylePreview(); }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        };
+        sbBoxSize.setOnSeekBarChangeListener(previewSeek);
+        sbTextSize.setOnSeekBarChangeListener(previewSeek);
+
+        AdapterView.OnItemSelectedListener previewSpin = new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) { refreshStylePreview(); }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        };
+        spFontFamily.setOnItemSelectedListener(previewSpin);
+        spTextStyle.setOnItemSelectedListener(previewSpin);
+        spCornerStyle.setOnItemSelectedListener(previewSpin);
+        cbMatchOrigSize.setOnCheckedChangeListener((b, c) -> refreshStylePreview());
+        cbDark.setOnCheckedChangeListener((b, c) -> refreshStylePreview());
 
         // Card 3: Auto-Translate & Scroll
         LinearLayout autoCard = card(root);
@@ -776,7 +887,7 @@ public final class MainActivity extends Activity {
         spSens = styledSpinner(autoCard, SENS_LABELS);
 
         TextView autoHint = new TextView(this);
-        autoHint.setText("Only translates once scrolling stops. Caches the past 20 pages in RAM for instant scroll-back across all 3 modes.");
+        autoHint.setText("Only translates once scrolling stops. Caches the past 60 pages in RAM for instant scroll-back across all 3 modes.");
         autoHint.setTextColor(pal.textSecondary);
         autoHint.setTextSize(11.5f);
         autoHint.setLineSpacing(dp(1.5f), 1.05f);
@@ -866,9 +977,10 @@ public final class MainActivity extends Activity {
         btnLicenses.setOnClickListener(v -> showInfoDialog("Open-Source & SDK Attribution",
                 "• Google AI Edge LiteRT-LM (Apache 2.0)\n"
                         + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
+                        + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
                         + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n"
                         + "  Note: ML Kit Translate fallback does not support Malayalam, Punjabi, Odia, or Nepali.\n\n"
-                        + "Manga Translate Overlay v2.2.1\n"
+                        + "Manga Translate Overlay v2.3.0\n"
                         + "No tracking or advertising SDKs bundled."));
 
         LinearLayout.LayoutParams lLp1 = new LinearLayout.LayoutParams(0, dp(36), 1f);
@@ -1178,6 +1290,58 @@ public final class MainActivity extends Activity {
         return ad;
     }
 
+    private SeekBar sliderRow(LinearLayout parent, String titleText, TextView valOut, int max, int initial) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rLp.topMargin = dp(6);
+
+        TextView t = new TextView(this);
+        t.setText(titleText);
+        t.setTextColor(pal.textSecondary);
+        t.setTextSize(12f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        valOut.setTextColor(pal.textPrimary);
+        valOut.setTextSize(12f);
+        valOut.setTypeface(Typeface.DEFAULT_BOLD);
+        row.addView(valOut);
+        parent.addView(row, rLp);
+
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(max);
+        sb.setProgress(initial);
+        sb.setProgressTintList(ColorStateList.valueOf(ACCENT_VISION));
+        sb.setThumbTintList(ColorStateList.valueOf(ACCENT_VISION));
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbLp.bottomMargin = dp(2);
+        parent.addView(sb, sbLp);
+        return sb;
+    }
+
+    private BubbleStyle currentBubbleStyle() {
+        int boxPct = 75 + (sbBoxSize != null ? sbBoxSize.getProgress() : 25);
+        int textPct = 70 + (sbTextSize != null ? sbTextSize.getProgress() : 30);
+        int fam = spFontFamily != null ? Math.max(0, spFontFamily.getSelectedItemPosition()) : BubbleStyle.FONT_SANS;
+        int sty = spTextStyle != null ? Math.max(0, spTextStyle.getSelectedItemPosition()) : BubbleStyle.STYLE_BOLD;
+        int corner = spCornerStyle != null ? Math.max(0, spCornerStyle.getSelectedItemPosition()) : BubbleStyle.CORNER_AUTO;
+        boolean matchOrig = cbMatchOrigSize == null || cbMatchOrigSize.isChecked();
+        return new BubbleStyle(boxPct / 100f, textPct / 100f, fam, sty, corner, matchOrig);
+    }
+
+    private void refreshStylePreview() {
+        if (stylePreview == null || sbBoxSize == null || sbTextSize == null) return;
+        int boxPct = 75 + sbBoxSize.getProgress();
+        int textPct = 70 + sbTextSize.getProgress();
+        if (tvBoxSizeVal != null) tvBoxSizeVal.setText(boxPct + "%");
+        if (tvTextSizeVal != null) tvTextSizeVal.setText(textPct + "%");
+        stylePreview.update(currentBubbleStyle(), cbDark != null && cbDark.isChecked(), pal);
+    }
+
     private void loadValues() {
         selectedMode = prefs.getEngineMode();
 
@@ -1195,12 +1359,21 @@ public final class MainActivity extends Activity {
         }
         spOfflineModel.setSelection(omIdx);
         spOfflineBackend.setSelection(AppPrefs.BACKEND_CPU.equals(prefs.getOfflineBackend()) ? 1 : 0);
+        if (cbInstantPreview != null) cbInstantPreview.setChecked(prefs.isInstantPreviewEnabled());
 
         Map<String, Boolean> states = prefs.getSourceLangStates();
         for (Map.Entry<String, CheckBox> entry : langChecks.entrySet()) {
             entry.getValue().setChecked(Boolean.TRUE.equals(states.get(entry.getKey())));
         }
+        BubbleStyle st = prefs.getBubbleStyle();
+        if (sbBoxSize != null) sbBoxSize.setProgress(Math.max(0, Math.min(60, Math.round(st.boxScale * 100f) - 75)));
+        if (sbTextSize != null) sbTextSize.setProgress(Math.max(0, Math.min(75, Math.round(st.textScale * 100f) - 70)));
+        if (spFontFamily != null) spFontFamily.setSelection(st.fontFamily);
+        if (spTextStyle != null) spTextStyle.setSelection(st.textStyle);
+        if (spCornerStyle != null) spCornerStyle.setSelection(st.cornerStyle);
+        if (cbMatchOrigSize != null) cbMatchOrigSize.setChecked(st.matchOrigSize);
         cbDark.setChecked(prefs.isDarkBubbles());
+        refreshStylePreview();
         cbAutoScroll.setChecked(prefs.isAutoScrollEnabled());
 
         String tgt = prefs.getTargetLang();
@@ -1218,7 +1391,7 @@ public final class MainActivity extends Activity {
         spQuality.setSelection(qi);
 
         int settle = (int) prefs.getSettleDelayMs();
-        int sti = 1;
+        int sti = 2; // Balanced (0.9s)
         for (int i = 0; i < SETTLE_VALS.length; i++) {
             if (SETTLE_VALS[i] == settle) sti = i;
         }
@@ -1260,6 +1433,10 @@ public final class MainActivity extends Activity {
         prefs.saveConfig(selectedMode, offlineModel, offlineBackend,
                 provider, key, model, base, tgt, selected, dim, cbDark.isChecked(),
                 cbAutoScroll.isChecked(), settle, sens);
+        if (cbInstantPreview != null) {
+            prefs.setInstantPreviewEnabled(cbInstantPreview.isChecked());
+        }
+        prefs.saveBubbleStyle(currentBubbleStyle());
     }
 
     private void updateStateUi() {

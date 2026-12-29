@@ -20,6 +20,7 @@ public final class AppPrefs {
     public static final String KEY_ENGINE_MODE = "engine_mode"; // "vision" | "nokey" | "offline"
     public static final String KEY_OFFLINE_MODEL = "offline_model"; // "qwen3-1.7b" | "qwen3.5-0.8b" | "mlkit-fast"
     public static final String KEY_OFFLINE_BACKEND = "offline_backend"; // "gpu_auto" | "cpu"
+    public static final String KEY_INSTANT_PREVIEW = "instant_preview";
     public static final String KEY_API_KEY = "api_key";
     public static final String KEY_MODEL = "model";
     public static final String KEY_BASE_URL = "base_url";
@@ -39,6 +40,9 @@ public final class AppPrefs {
     public static final String MODE_OFFLINE = "offline";
 
     public static final String OFFLINE_QWEN3_1_7B = "qwen3-1.7b";
+    public static final String OFFLINE_QWEN3_1_7B_INT8 = "qwen3-1.7b-int8";
+    public static final String OFFLINE_HY_MT2_1_8B = "hy-mt2-1.8b";
+    public static final String OFFLINE_QWEN3_0_6B_INT8 = "qwen3-0.6b-int8";
     public static final String OFFLINE_QWEN35_0_8B = "qwen3.5-0.8b";
     public static final String OFFLINE_MLKIT_FAST = "mlkit-fast";
 
@@ -120,7 +124,13 @@ public final class AppPrefs {
 
     public String getOfflineModel() {
         String m = prefs.getString(KEY_OFFLINE_MODEL, OFFLINE_QWEN3_1_7B);
-        if (OFFLINE_QWEN35_0_8B.equals(m) || OFFLINE_MLKIT_FAST.equals(m)) return m;
+        if (OFFLINE_QWEN3_1_7B_INT8.equals(m)
+                || OFFLINE_HY_MT2_1_8B.equals(m)
+                || OFFLINE_QWEN3_0_6B_INT8.equals(m)
+                || OFFLINE_QWEN35_0_8B.equals(m)
+                || OFFLINE_MLKIT_FAST.equals(m)) {
+            return m;
+        }
         return OFFLINE_QWEN3_1_7B;
     }
 
@@ -192,12 +202,30 @@ public final class AppPrefs {
         return v;
     }
 
+    public static final String KEY_BOX_SCALE_PCT = "box_scale_pct";
+    public static final String KEY_TEXT_SCALE_PCT = "text_scale_pct";
+    public static final String KEY_FONT_FAMILY = "font_family";
+    public static final String KEY_TEXT_STYLE = "text_style";
+    public static final String KEY_CORNER_STYLE = "corner_style";
+    public static final String KEY_MATCH_ORIG_SIZE = "match_orig_size";
+
     public boolean isDarkBubbles() { return prefs.getBoolean(KEY_DARK_BUBBLES, false); }
     public boolean isNightMode() { return prefs.getBoolean(KEY_NIGHT_MODE, true); }
     public boolean isAutoScrollEnabled() { return prefs.getBoolean(KEY_AUTO_SCROLL, true); }
+    public boolean isInstantPreviewEnabled() { return prefs.getBoolean(KEY_INSTANT_PREVIEW, true); }
+    public BubbleStyle getBubbleStyle() {
+        return new BubbleStyle(
+                prefs.getInt(KEY_BOX_SCALE_PCT, 100) / 100f,
+                prefs.getInt(KEY_TEXT_SCALE_PCT, 100) / 100f,
+                prefs.getInt(KEY_FONT_FAMILY, BubbleStyle.FONT_SANS),
+                prefs.getInt(KEY_TEXT_STYLE, BubbleStyle.STYLE_BOLD),
+                prefs.getInt(KEY_CORNER_STYLE, BubbleStyle.CORNER_AUTO),
+                prefs.getBoolean(KEY_MATCH_ORIG_SIZE, true)
+        );
+    }
     public long getSettleDelayMs() {
         int v = prefs.getInt(KEY_SETTLE_MS, 900);
-        return Math.max(400, Math.min(2500, v));
+        return Math.max(200, Math.min(2500, v));
     }
     /** Scroll change threshold (MAD 0..255): 8 = sensitive, 12 = balanced, 22 = page-flip. */
     public double getScrollSensitivity() {
@@ -302,6 +330,22 @@ public final class AppPrefs {
 
     public void setAutoScrollEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_AUTO_SCROLL, enabled).apply();
+    }
+
+    public void setInstantPreviewEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_INSTANT_PREVIEW, enabled).apply();
+    }
+
+    public void saveBubbleStyle(BubbleStyle s) {
+        if (s == null) return;
+        prefs.edit()
+                .putInt(KEY_BOX_SCALE_PCT, Math.round(s.boxScale * 100f))
+                .putInt(KEY_TEXT_SCALE_PCT, Math.round(s.textScale * 100f))
+                .putInt(KEY_FONT_FAMILY, s.fontFamily)
+                .putInt(KEY_TEXT_STYLE, s.textStyle)
+                .putInt(KEY_CORNER_STYLE, s.cornerStyle)
+                .putBoolean(KEY_MATCH_ORIG_SIZE, s.matchOrigSize)
+                .apply();
     }
 
     public void saveFabPos(String side, int yPct) {

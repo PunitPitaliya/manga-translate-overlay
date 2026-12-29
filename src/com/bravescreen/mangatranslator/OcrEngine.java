@@ -90,10 +90,9 @@ public final class OcrEngine {
         try {
             InputImage image = InputImage.fromBitmap(ocrBmp, 0);
 
-            List<MangaBlock> candidates = new ArrayList<>();
-            int successCount = 0;
-            Throwable lastErr = null;
-            for (String script : scripts) {
+            List<String> scriptList = new ArrayList<>(scripts);
+            List<com.google.android.gms.tasks.Task<Text>> tasks = new ArrayList<>(scriptList.size());
+            for (String script : scriptList) {
                 TextRecognizer rec;
                 switch (script) {
                     case "ja": rec = getJapanese(); break;
@@ -102,15 +101,30 @@ public final class OcrEngine {
                     case "devanagari": rec = getDevanagari(); break;
                     default: rec = getLatin(); break;
                 }
-                Text result;
-                try {
-                    result = Tasks.await(rec.process(image), 15, TimeUnit.SECONDS);
-                    successCount++;
-                } catch (Throwable t) {
-                    lastErr = t;
-                    android.util.Log.e("MangaTranslate", "OCR (" + script + ") failed", t);
+                tasks.add(rec.process(image));
+            }
+            try {
+                Tasks.await(Tasks.whenAllComplete(tasks), 15, TimeUnit.SECONDS);
+            } catch (Throwable t) {
+                android.util.Log.w("MangaTranslate", "Parallel OCR wait interrupted/timed out", t);
+            }
+
+            List<MangaBlock> candidates = new ArrayList<>();
+            int successCount = 0;
+            Throwable lastErr = null;
+            for (int si = 0; si < scriptList.size(); si++) {
+                String script = scriptList.get(si);
+                com.google.android.gms.tasks.Task<Text> task = tasks.get(si);
+                if (!task.isComplete() || !task.isSuccessful()) {
+                    Throwable err = task.getException();
+                    if (err != null) {
+                        lastErr = err;
+                        android.util.Log.e("MangaTranslate", "OCR (" + script + ") failed", err);
+                    }
                     continue;
                 }
+                successCount++;
+                Text result = task.getResult();
                 if (result == null) continue;
 
                 for (Text.TextBlock tb : result.getTextBlocks()) {

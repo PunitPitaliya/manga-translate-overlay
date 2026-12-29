@@ -51,6 +51,8 @@ public final class LocalLlmTranslator {
 
     // Accessed ONLY on owner thread
     private Engine engine;
+    private Conversation templateConv;
+    private String templateTargetLang;
     private String loadedModelId;
     private String loadedBackendPref;
     private String activeBackendName = "CPU";
@@ -58,6 +60,41 @@ public final class LocalLlmTranslator {
 
     public LocalLlmTranslator(Context ctx) {
         this.appCtx = ctx.getApplicationContext();
+    }
+
+    private static int optimalCpuThreads() {
+        int cores = Runtime.getRuntime().availableProcessors();
+        return Math.max(4, Math.min(8, cores > 2 ? cores - 2 : cores));
+    }
+
+    private static boolean isHyMt2(String modelId) {
+        return AppPrefs.OFFLINE_HY_MT2_1_8B.equals(modelId);
+    }
+
+    private static String shortModelName(String modelId) {
+        if (AppPrefs.OFFLINE_HY_MT2_1_8B.equals(modelId)) return "Hy-MT2 1.8B";
+        if (AppPrefs.OFFLINE_QWEN3_1_7B_INT8.equals(modelId)) return "Qwen3 1.7B INT8";
+        if (AppPrefs.OFFLINE_QWEN3_0_6B_INT8.equals(modelId)) return "Qwen3 0.6B INT8";
+        if (AppPrefs.OFFLINE_QWEN35_0_8B.equals(modelId)) return "Qwen3 0.6B GPU";
+        return "Qwen3 1.7B GPU";
+    }
+
+    /** Preloads the engine and prefills the Qwen3 system prompt in the background so page 1 has zero cold start. */
+    public void prewarmAsync(final String modelId, final String backendPref, final String targetLang, final StatusListener statusListener) {
+        if (modelId == null || AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId)) return;
+        owner.execute(() -> {
+            try {
+                Engine eng = ensureEngineLocked(modelId, backendPref, statusListener);
+                if (!isHyMt2(modelId)) {
+                    ensureTemplateLocked(eng, targetLang);
+                }
+                if (statusListener != null) {
+                    statusListener.onStatus(shortModelName(modelId) + " warm on " + activeBackendName + " — ready!");
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("MangaTranslate", "Prewarm skipped/failed for " + modelId, t);
+            }
+        });
     }
 
     private Engine ensureEngineLocked(String modelId, String backendPref, StatusListener statusListener) {
@@ -80,7 +117,7 @@ public final class LocalLlmTranslator {
 
         if (statusListener != null) {
             String targetName = AppPrefs.BACKEND_GPU_AUTO.equals(effectivePref) ? "GPU" : "CPU";
-            statusListener.onStatus("Loading " + spec.displayName + " on " + targetName + " (first load ~10-20s)...");
+            statusListener.onStatus("Loading " + spec.displayName + " on " + targetName + "...");
         }
 
         File cacheDirFile = new File(appCtx.getCacheDir(), "litertlm_cache");
@@ -117,7 +154,7 @@ public final class LocalLlmTranslator {
             try {
                 EngineConfig cpuCfg = new EngineConfig(
                         modelFile.getAbsolutePath(),
-                        new Backend.CPU(4, null),
+                        new Backend.CPU(optimalCpuThreads(), null),
                         null,
                         null,
                         2048,
@@ -144,7 +181,17 @@ public final class LocalLlmTranslator {
         return engine;
     }
 
+    private void closeTemplateLocked() {
+        if (templateConv != null) {
+            Conversation toClose = templateConv;
+            templateConv = null;
+            templateTargetLang = null;
+            try { toClose.close(); } catch (Throwable ignored) {}
+        }
+    }
+
     private void closeEngineLocked() {
+        closeTemplateLocked();
         if (engine != null) {
             Engine toClose = engine;
             engine = null;
@@ -154,7 +201,95 @@ public final class LocalLlmTranslator {
         }
     }
 
-    private Message runSingleInference(Engine eng, ConversationConfig convCfg, String userPrompt, Map<String, Object> extraCtx) {
+    /** Prefills the Qwen3 system prompt ONCE into a template Conversation; pages clone it for near-0ms prefix reuse. */
+    private Conversation ensureTemplateLocked(Engine eng, String targetLang) {
+        String lang = targetLang != null ? targetLang.trim() : "English";
+        if (templateConv != null && lang.equals(templateTargetLang)) {
+            return templateConv;
+        }
+        closeTemplateLocked();
+        try {
+            String sysPrompt = OfflineTextParser.buildSystemInstruction(lang);
+            Map<String, Object> extraCtx = Collections.singletonMap("enable_thinking", Boolean.FALSE);
+            ConversationConfig tplCfg = new ConversationConfig(
+                    Contents.Companion.of(sysPrompt),
+                    Collections.emptyList(),
+                    Collections.emptyList(),
+                    new SamplerConfig(20, 0.95, 0.35, 0),
+                    false,
+                    Collections.emptyList(),
+                    extraCtx,
+                    null,
+                    true,
+                    1024,
+                    new ThinkingConfig(false, 0)
+            );
+            templateConv = eng.createConversation(tplCfg);
+            templateTargetLang = lang;
+            return templateConv;
+        } catch (Throwable t) {
+            android.util.Log.w("MangaTranslate", "Template prefill unavailable, using direct conversation", t);
+            templateConv = null;
+            templateTargetLang = null;
+            return null;
+        }
+    }
+
+    private Message runSingleInference(
+            Engine eng,
+            String modelId,
+            String targetLang,
+            List<String> origLines
+    ) {
+        if (isHyMt2(modelId)) {
+            // Tencent Hy-MT2-1.8B expects one single user message with no system role and a fresh conversation every turn.
+            String prompt = OfflineTextParser.buildHyMt2Prompt(origLines, targetLang);
+            ConversationConfig hyCfg = new ConversationConfig(
+                    null,
+                    Collections.emptyList(),
+                    Collections.emptyList(),
+                    new SamplerConfig(20, 0.95, 0.25, 0),
+                    false,
+                    Collections.emptyList(),
+                    Collections.emptyMap(),
+                    null,
+                    false,
+                    1024,
+                    null
+            );
+            try (Conversation conv = eng.createConversation(hyCfg)) {
+                return conv.sendMessage(prompt);
+            }
+        }
+
+        String sysPrompt = OfflineTextParser.buildSystemInstruction(targetLang);
+        String userPrompt = OfflineTextParser.buildBatchPrompt(origLines, targetLang);
+        Map<String, Object> extraCtx = Collections.singletonMap("enable_thinking", Boolean.FALSE);
+
+        // Fast path: clone prefilled system-prompt KV cache to skip re-prefilling on every page.
+        Conversation tpl = ensureTemplateLocked(eng, targetLang);
+        if (tpl != null) {
+            try (Conversation cloned = tpl.clone()) {
+                return cloned.sendMessage(userPrompt, extraCtx);
+            } catch (Throwable cloneErr) {
+                android.util.Log.w("MangaTranslate", "Conversation.clone() failed; falling back to fresh conversation", cloneErr);
+                closeTemplateLocked();
+            }
+        }
+
+        ConversationConfig convCfg = new ConversationConfig(
+                Contents.Companion.of(sysPrompt),
+                Collections.emptyList(),
+                Collections.emptyList(),
+                new SamplerConfig(20, 0.95, 0.35, 0),
+                false,
+                Collections.emptyList(),
+                extraCtx,
+                null,
+                false,
+                1024,
+                new ThinkingConfig(false, 0)
+        );
         try (Conversation conv = eng.createConversation(convCfg)) {
             return conv.sendMessage(userPrompt, extraCtx);
         }
@@ -188,27 +323,9 @@ public final class LocalLlmTranslator {
                 List<String> origLines = new ArrayList<>(ocrBlocks.size());
                 for (MangaBlock b : ocrBlocks) origLines.add(b.orig);
 
-                String sysPrompt = OfflineTextParser.buildSystemInstruction(targetLang);
-                String userPrompt = OfflineTextParser.buildBatchPrompt(origLines, targetLang);
-                Map<String, Object> extraCtx = Collections.singletonMap("enable_thinking", Boolean.FALSE);
-
-                ConversationConfig convCfg = new ConversationConfig(
-                        Contents.Companion.of(sysPrompt),
-                        Collections.emptyList(),
-                        Collections.emptyList(),
-                        new SamplerConfig(20, 0.95, 0.35, 0),
-                        false,
-                        Collections.emptyList(),
-                        extraCtx,
-                        null,
-                        false,
-                        1024,
-                        new ThinkingConfig(false, 0)
-                );
-
                 Message msg;
                 try {
-                    msg = runSingleInference(eng, convCfg, userPrompt, extraCtx);
+                    msg = runSingleInference(eng, modelId, targetLang, origLines);
                 } catch (Throwable t) {
                     // LiteRT-LM Issue #1860: Engine.initialize() can succeed on GPU even when OpenCL is unavailable,
                     // failing only on the first sendMessage(). Automatically switch to CPU once and retry!
@@ -218,11 +335,11 @@ public final class LocalLlmTranslator {
                         closeEngineLocked();
                         gpuDisabledForSession = true;
                         if (statusListener != null) {
-                            statusListener.onStatus("GPU failed (" + (gpuMsg.length() > 48 ? gpuMsg.substring(0, 48) + "..." : gpuMsg) + ") — retrying on CPU...");
+                            statusListener.onStatus("GPU failed — switching to CPU...");
                         }
                         eng = ensureEngineLocked(modelId, AppPrefs.BACKEND_CPU, statusListener);
                         try {
-                            msg = runSingleInference(eng, convCfg, userPrompt, extraCtx);
+                            msg = runSingleInference(eng, modelId, targetLang, origLines);
                         } catch (Throwable cpuErr) {
                             android.util.Log.e("MangaTranslate", "LiteRT-LM CPU retry inference failed", cpuErr);
                             String cpuMsg = cpuErr.getMessage() != null ? cpuErr.getMessage() : cpuErr.getClass().getSimpleName();
@@ -273,8 +390,7 @@ public final class LocalLlmTranslator {
                             + (preview.isEmpty() ? " (empty output" + channelInfo + ")" : ": " + preview));
                 }
 
-                String shortModel = AppPrefs.OFFLINE_QWEN35_0_8B.equals(modelId) ? "Qwen3 0.6B" : "Qwen3 1.7B";
-                String label = "Offline " + shortModel + " (" + activeBackendName + ")"
+                String label = "Offline " + shortModelName(modelId) + " (" + activeBackendName + ")"
                         + (fallbackCount > 0 ? " +" + fallbackCount + " MLKit" : "");
                 return new TranslationResult(out, label);
             }

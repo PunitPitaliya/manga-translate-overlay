@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.2.1`)
+## Direct Download (`v2.3.0`)
 
-- **Android 14/15 APK (`arm64-v8a`, `58,727,065` bytes):**
+- **Android 14/15 APK (`arm64-v8a`, `58,743,447` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `929530a51e9a0b261adc789cc4df81c459a45d9800b4f7deae0a68c2cee369ec`
-- **Google Play Store Bundle (`.aab`, `29,272,587` bytes):**
+  SHA-256: `171be9ebd48e07c3cf33ef0cfdf0af386fbb32a3bb6eaa628ed6e692ab686065`
+- **Google Play Store Bundle (`.aab`, `29,281,764` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `612b8885f65e1a76908459ab80272c6f74b4c5a65b19e3c4b24fccdf3cc5a2b4`
+  SHA-256: `cbe82d16f84c0af666ba5922053678bb3726ccdcba7487ff442b385a382de4d0`
 - **Privacy Policy (for Play Console listing):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Brave Extension CRX3 (`1.102+` / Nightly):**
@@ -17,9 +17,30 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.2.0` using the same signing key (`29af0e93...e97b2`), preserving your saved API key and settings.
+Installs right over `v1.0.0–v2.2.1` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
 
-## What's New in `v2.2.1` (Critical Offline Mode Hotfix)
+## What's New in `v2.3.0`
+
+### 1. Maximum-Speed Translation Pipeline + 3 New High-Speed Models
+- **3 new verified public Apache 2.0 offline models** (resumable HF download, zero login):
+  - **`Hy-MT2 1.8B Translate` (`1.70 GB`):** Tencent's dedicated 33-language translation model (single-turn prompt, fast `prefill_16` + full GPU delegation + strong CPU speed).
+  - **`Qwen3 1.7B INT8` (`1.63 GB`):** 3–5× faster than `wi4b32` on CPU and higher MMLU quality, with `2,064 tok/s` GPU prefill.
+  - **`Qwen3 0.6B INT8` (`585 MB`):** fast CPU-friendly model alongside **`Qwen3 0.6B Turbo GPU`** (`328 MB`, up to `81.4 tok/s` GPU decode) and **`Qwen3 1.7B GPU`** (`932 MB`).
+- **Pre-warming on service start:** loads your offline LLM and prefills the compact Qwen3 system prompt in the background while you open your reader app.
+- **KV-prefix caching via `Conversation.clone()`:** Qwen3 pages clone the prefilled system prompt instead of re-prefilling it on every page (with automatic fallback if `clone()` fails; `Hy-MT2 1.8B` stays strictly single-turn).
+- **Dual-Pass Instant Preview:** toggle **`Instant preview (ML Kit ~100ms → AI upgrade)`** (default ON) — flashes fast on-device ML Kit translations in ~100–250ms while Qwen3 / Hy-MT2 refines them to natural dialogue right behind it.
+- **Parallel multi-script OCR (`OcrEngine`):** launches selected ML Kit script recognizers concurrently via `Tasks.whenAllComplete` (2–3× faster when multiple scripts are checked).
+- **Zero wasted JPEG encoding:** skips `Bitmap.compress(JPEG)` outside Vision AI (saves ~100–250ms/page), drops OCR maxDim to `1800px`, lowers offline poll/cooldown (`200ms`/`300ms`), adds **`Turbo (0.25s)`** settle preset, scales CPU threads dynamically, and expands RAM `PageCache` to **60 pages**.
+
+### 2. Customizable Box & Text Style with Live Preview
+- New **Box & Text Style** card with a real-time **`StylePreviewView`** panel showing two realistic side-by-side manga bubbles as you adjust:
+  - **Box Size (`75%–135%`)** & **Text Size (`70%–145%`)** sliders
+  - **Font** (`Sans-Serif`, `Serif / Book`, `Condensed (Manga)`, `Monospace`) & **Style** (`Regular`, `Bold`, `Italic`, `Bold Italic`)
+  - **Box Corners** (`Auto by shape`, `Pill / Oval`, `Soft Rounded`, `Sharp Box`)
+  - **Match original text size** (default ON — estimates original glyph density & page median so short bubbles don't balloon past neighboring dialogue)
+  - **Dark speech bubbles** toggle & **Reset** chip
+
+## Previous Highlights (`v2.2.1`)
 - **Declared optional OpenCL / VNDK native libraries in `AndroidManifest.xml`** (`libvndksupport.so`, `libOpenCL.so`) required by LiteRT-LM on Android 12–15, plus `android:largeHeap="true"`.
 - **Automatic GPU→CPU fallback on first inference (`LocalLlmTranslator`):** handles LiteRT-LM issue #1860 where `Engine.initialize()` succeeds on GPU and `sendMessage()` fails later with missing OpenCL — closes GPU engine once, retries on CPU automatically, and remembers the fallback for the session.
 - **Improved Qwen3 non-thinking output:** passes `enable_thinking=false` directly to `sendMessage(prompt, extraContext)`, sets `ThinkingConfig(false, 0)`, raises `maxOutputToken` to `1024`, and reports channel sizes on empty replies.

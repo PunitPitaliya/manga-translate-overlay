@@ -14,7 +14,7 @@ echo "==> 1. Cleaning build outputs"
 rm -rf "$BUILD/test-classes" "$DIST"
 mkdir -p "$BUILD/test-classes" "$DIST"
 
-echo "==> 2. Running pure-JVM unit tests (7 suites)"
+echo "==> 2. Running pure-JVM unit tests (8 suites)"
 javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaBlock.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaJsonParser.java" \
@@ -24,13 +24,15 @@ javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/src/com/bravescreen/mangatranslator/OfflineTextParser.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/FreeTranslateBatcher.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/ThemePalette.java" \
+  "$ROOT/src/com/bravescreen/mangatranslator/BubbleStyle.java" \
   "$ROOT/tests/MangaJsonParserTest.java" \
   "$ROOT/tests/ScrollDetectorTest.java" \
   "$ROOT/tests/PageCacheTest.java" \
   "$ROOT/tests/ColorSamplerTest.java" \
   "$ROOT/tests/OfflineTextParserTest.java" \
   "$ROOT/tests/FreeTranslateBatcherTest.java" \
-  "$ROOT/tests/ThemePaletteTest.java"
+  "$ROOT/tests/ThemePaletteTest.java" \
+  "$ROOT/tests/BubbleStyleTest.java"
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.MangaJsonParserTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ScrollDetectorTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.PageCacheTest
@@ -38,6 +40,7 @@ java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ColorSamplerTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.OfflineTextParserTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.FreeTranslateBatcherTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ThemePaletteTest
+java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.BubbleStyleTest
 
 echo "==> 3. Generating local signing keystore if missing"
 if [ ! -f "$KEYSTORE" ]; then

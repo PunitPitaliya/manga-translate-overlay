@@ -64,8 +64,11 @@ public final class OverlayService extends Service {
 
     private static final String CHANNEL_ID = "manga_translate_overlay";
     private static final int NOTIF_ID = 4201;
+    private static final int PAGE_CACHE_CAPACITY = 60;
     private static final long POLL_INTERVAL_MS = 380L;
+    private static final long FAST_POLL_INTERVAL_MS = 200L;
     private static final long MIN_API_COOLDOWN_MS = 1400L;
+    private static final long OFFLINE_COOLDOWN_MS = 300L;
     private static final long RATE_LIMIT_BACKOFF_MS = 6000L;
     private static final long TRANSIENT_BACKOFF_MS = 2500L;
 
@@ -107,7 +110,7 @@ public final class OverlayService extends Service {
     private final AtomicInteger captureGen = new AtomicInteger(0);
 
     private ScrollDetector scrollDetector;
-    private final PageCache<VisionClient.Result> pageCache = new PageCache<>(PageCache.DEFAULT_CAPACITY);
+    private final PageCache<VisionClient.Result> pageCache = new PageCache<>(PAGE_CACHE_CAPACITY);
     private OcrEngine ocrEngine;
     private MlKitTranslator mlKitTranslator;
     private LocalLlmTranslator localLlmTranslator;
@@ -135,7 +138,7 @@ public final class OverlayService extends Service {
                 return;
             }
             if (awaitingPostOverlayRef) {
-                scheduleNextPoll(POLL_INTERVAL_MS);
+                scheduleNextPoll(activePollMs());
                 return;
             }
 
@@ -178,7 +181,7 @@ public final class OverlayService extends Service {
                         });
                     }
                 }
-                scheduleNextPoll(POLL_INTERVAL_MS);
+                scheduleNextPoll(activePollMs());
                 return;
             }
 
@@ -213,7 +216,7 @@ public final class OverlayService extends Service {
                             showOverlayResults(displayRes, meta, refThumb, true);
                         });
                     }
-                    scheduleNextPoll(POLL_INTERVAL_MS);
+                    scheduleNextPoll(activePollMs());
                     return;
                 }
             }
@@ -245,7 +248,7 @@ public final class OverlayService extends Service {
                     break;
             }
 
-            scheduleNextPoll(POLL_INTERVAL_MS);
+            scheduleNextPoll(activePollMs());
         }
     };
 
@@ -293,10 +296,15 @@ public final class OverlayService extends Service {
         createNotifChannel();
     }
 
+    private long activePollMs() {
+        return AppPrefs.MODE_VISION.equals(prefs.getEngineMode()) ? POLL_INTERVAL_MS : FAST_POLL_INTERVAL_MS;
+    }
+
     private void initScrollDetector() {
         double changeThresh = prefs.getScrollSensitivity();
         double moveThresh = Math.max(4.0, changeThresh * 0.45);
-        scrollDetector = new ScrollDetector(moveThresh, changeThresh, prefs.getSettleDelayMs(), MIN_API_COOLDOWN_MS);
+        long cooldown = AppPrefs.MODE_OFFLINE.equals(prefs.getEngineMode()) ? OFFLINE_COOLDOWN_MS : MIN_API_COOLDOWN_MS;
+        scrollDetector = new ScrollDetector(moveThresh, changeThresh, prefs.getSettleDelayMs(), cooldown);
     }
 
     @Override
@@ -345,8 +353,18 @@ public final class OverlayService extends Service {
             mountPersistentViews();
             running = true;
             updateFabVisual();
+
+            // Pre-warm offline LLM + Qwen3 system prompt KV cache in the background while user opens reader.
+            if (AppPrefs.MODE_OFFLINE.equals(prefs.getEngineMode())) {
+                String modelId = prefs.getOfflineModel();
+                if (!AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId) && OfflineModelManager.isDownloaded(this, modelId)) {
+                    localLlmTranslator.prewarmAsync(modelId, prefs.getOfflineBackend(), prefs.getTargetLang(),
+                            status -> mainHandler.post(() -> Toast.makeText(OverlayService.this, status, Toast.LENGTH_SHORT).show()));
+                }
+            }
+
             if (autoScrollActive) {
-                scheduleNextPoll(350L);
+                scheduleNextPoll(250L);
                 Toast.makeText(this, "Always translating ON — scroll smoothly!", Toast.LENGTH_SHORT).show();
             } else {
                 Toast.makeText(this, "Manual mode — tap 文A bubble to translate", Toast.LENGTH_SHORT).show();
@@ -495,6 +513,7 @@ public final class OverlayService extends Service {
             });
             overlayView.setCaptureBounds(screenW, screenH);
             overlayView.setNightMode(prefs.isNightMode());
+            overlayView.setStyle(prefs.getBubbleStyle());
             overlayView.setPassThrough(autoScrollActive);
             overlayView.setVisibility(View.GONE);
 
@@ -975,7 +994,7 @@ public final class OverlayService extends Service {
 
         int maxDim = AppPrefs.MODE_VISION.equals(prefs.getEngineMode())
                 ? prefs.getMaxDim()
-                : Math.max(prefs.getMaxDim(), 2200);
+                : Math.max(prefs.getMaxDim(), 1800);
         int longest = Math.max(cropped.getWidth(), cropped.getHeight());
         if (longest > maxDim) {
             float scale = maxDim / (float) longest;
@@ -998,13 +1017,27 @@ public final class OverlayService extends Service {
 
     private void processBitmapOffUi(Bitmap bmp, int gen, String scopeKey, boolean fromAutoScroll, byte[] cleanThumb) {
         try {
-            ByteArrayOutputStream baos = new ByteArrayOutputStream(256 * 1024);
-            bmp.compress(Bitmap.CompressFormat.JPEG, 88, baos);
-            byte[] jpegBytes = baos.toByteArray();
+            final String mode = prefs.getEngineMode();
+            final boolean isVision = AppPrefs.MODE_VISION.equals(mode);
+
+            // Only JPEG-encode when uploading to Vision AI; avoids ~100-250ms wasted CPU on every offline/free page!
+            byte[] jpegBytes = null;
+            String hashKey;
+            if (isVision) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream(256 * 1024);
+                bmp.compress(Bitmap.CompressFormat.JPEG, 88, baos);
+                jpegBytes = baos.toByteArray();
+                hashKey = sha256Hex(jpegBytes);
+            } else if (cleanThumb != null && cleanThumb.length > 0) {
+                hashKey = sha256Hex(cleanThumb) + "_" + bmp.getWidth() + "x" + bmp.getHeight();
+            } else {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream(128 * 1024);
+                bmp.compress(Bitmap.CompressFormat.JPEG, 70, baos);
+                hashKey = sha256Hex(baos.toByteArray());
+            }
 
             if (gen != captureGen.get()) return;
 
-            String hashKey = sha256Hex(jpegBytes);
             VisionClient.Result exactHit = pageCache.getByHash(scopeKey, hashKey);
             if (exactHit != null) {
                 mainHandler.post(() -> {
@@ -1016,13 +1049,13 @@ public final class OverlayService extends Service {
                 return;
             }
 
-            final String mode = prefs.getEngineMode();
             final String targetLang = prefs.getTargetLang();
             final List<String> srcLangs = prefs.getEnabledSourceLangs();
             final long startMs = System.currentTimeMillis();
 
             VisionClient.Result res;
             String engineLabel;
+            boolean alreadyColored = false;
 
             if (AppPrefs.MODE_NOKEY.equals(mode)) {
                 localLlmTranslator.unload();
@@ -1037,14 +1070,37 @@ public final class OverlayService extends Service {
                 String backendPref = prefs.getOfflineBackend();
                 List<MangaBlock> ocrBlocks = ocrEngine.recognize(bmp, srcLangs);
                 if (gen != captureGen.get()) return;
+                List<MangaBlock> coloredOcr = sampleColorsForBlocks(bmp, ocrBlocks);
+                alreadyColored = true;
+
                 boolean useLlm = !AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId)
                         && OfflineModelManager.isDownloaded(this, modelId);
                 if (useLlm) {
+                    // Stage 1 (Dual-Pass): if ML Kit packs are installed, flash instant readable bubbles (~150ms)
+                    // while Qwen3 / Hy-MT2 refines them into natural comic dialogue right behind it!
+                    if (prefs.isInstantPreviewEnabled() && !coloredOcr.isEmpty()) {
+                        try {
+                            List<MangaBlock> fastBlocks = mlKitTranslator.translateBlocks(coloredOcr, targetLang);
+                            if (gen == captureGen.get() && !fastBlocks.isEmpty()) {
+                                long fastMs = System.currentTimeMillis() - startMs;
+                                final VisionClient.Result previewRes = new VisionClient.Result(fastBlocks, fastMs, 0, "mlkit-preview");
+                                final String previewMeta = "⚡ Instant " + fastMs + "ms • refining...";
+                                mainHandler.post(() -> {
+                                    if (gen == captureGen.get()) {
+                                        showOverlayPreview(previewRes, previewMeta);
+                                    }
+                                });
+                            }
+                        } catch (Throwable ignored) {
+                            // Missing ML Kit packs simply skips Stage 1 preview cleanly.
+                        }
+                    }
+
                     offlineLlmBusy = true;
                     LocalLlmTranslator.TranslationResult llmRes;
                     try {
                         llmRes = localLlmTranslator.translateBlocks(
-                                ocrBlocks, modelId, backendPref, targetLang, mlKitTranslator,
+                                coloredOcr, modelId, backendPref, targetLang, mlKitTranslator,
                                 status -> mainHandler.post(() ->
                                         Toast.makeText(OverlayService.this, status, Toast.LENGTH_SHORT).show())
                         );
@@ -1056,7 +1112,7 @@ public final class OverlayService extends Service {
                     engineLabel = llmRes.label;
                 } else {
                     localLlmTranslator.unload();
-                    List<MangaBlock> translated = mlKitTranslator.translateBlocks(ocrBlocks, targetLang);
+                    List<MangaBlock> translated = mlKitTranslator.translateBlocks(coloredOcr, targetLang);
                     long elapsed = System.currentTimeMillis() - startMs;
                     res = new VisionClient.Result(translated, elapsed, 0, "mlkit-fast");
                     engineLabel = "Offline ML Kit";
@@ -1069,7 +1125,7 @@ public final class OverlayService extends Service {
 
             if (gen != captureGen.get()) return;
 
-            List<MangaBlock> coloredBlocks = sampleColorsForBlocks(bmp, res.blocks);
+            List<MangaBlock> coloredBlocks = alreadyColored ? res.blocks : sampleColorsForBlocks(bmp, res.blocks);
             VisionClient.Result coloredRes = new VisionClient.Result(
                     coloredBlocks, res.latencyMs, res.payloadKb, res.model
             );
@@ -1081,7 +1137,7 @@ public final class OverlayService extends Service {
                 capturing = false;
                 if (fabView != null) fabView.setBusy(false);
                 String meta = finalLabel + " • " + coloredRes.blocks.size() + " bubbles • "
-                        + pageCache.size() + "/20 cached • "
+                        + pageCache.size() + "/" + PAGE_CACHE_CAPACITY + " cached • "
                         + String.format(java.util.Locale.US, "%.1fs", coloredRes.latencyMs / 1000f);
                 showOverlayResults(coloredRes, meta, cleanThumb, fromAutoScroll);
             });
@@ -1174,6 +1230,18 @@ public final class OverlayService extends Service {
         } catch (Exception ignored) {}
     }
 
+    /** Lightweight Stage 1 preview render (does not clear capturing or overwrite post-overlay scroll reference). */
+    private void showOverlayPreview(VisionClient.Result res, String meta) {
+        if (overlayView == null || res == null || res.blocks.isEmpty()) return;
+        overlayView.setCaptureBounds(screenW, screenH);
+        overlayView.setNightMode(prefs.isNightMode());
+        overlayView.setStyle(prefs.getBubbleStyle());
+        overlayView.setPassThrough(autoScrollActive);
+        overlayView.setResults(res.blocks, meta, prefs.isDarkBubbles());
+        overlayView.setVisibility(View.VISIBLE);
+        overlayVisible = true;
+    }
+
     private void showOverlayResults(VisionClient.Result res, String meta, byte[] cleanThumb, boolean fromAutoScroll) {
         if (overlayView == null) return;
         if (fromAutoScroll && res.blocks.isEmpty()) {
@@ -1186,6 +1254,7 @@ public final class OverlayService extends Service {
         }
         overlayView.setCaptureBounds(screenW, screenH);
         overlayView.setNightMode(prefs.isNightMode());
+        overlayView.setStyle(prefs.getBubbleStyle());
         overlayView.setPassThrough(autoScrollActive);
         overlayView.setResults(res.blocks, meta, prefs.isDarkBubbles());
         overlayView.setVisibility(View.VISIBLE);
@@ -1257,7 +1326,7 @@ public final class OverlayService extends Service {
                 ? "Offline AI"
                 : (AppPrefs.MODE_NOKEY.equals(prefs.getEngineMode()) ? "Online Free" : "Vision AI");
         String statusText = autoScrollActive
-                ? modeName + " • Always translating (20-page cache)"
+                ? modeName + " • Always translating (" + PAGE_CACHE_CAPACITY + "-page cache)"
                 : modeName + " • Paused — tap 文A to resume";
 
         return new Notification.Builder(this, CHANNEL_ID)

@@ -53,9 +53,12 @@ public final class OfflineTextParserTest {
         ok(!OfflineTextParser.hasReadableLetter("...!? 123"), "filters pure punctuation/numbers");
         ok(OfflineTextParser.hasReadableLetter("あ！"), "keeps kana bubble");
 
-        // 6. Batch prompt contains numbered bubbles
+        // 6. Batch prompt contains numbered bubbles & Hy-MT2 prompt keeps exact numbering
         String prompt = OfflineTextParser.buildBatchPrompt(Arrays.asList("待\nって", "大丈夫？"), "English");
         ok(prompt.contains("[1] 待って") && prompt.contains("[2] 大丈夫？"), "batch prompt normalizes and numbers lines");
+        String hyPrompt = OfflineTextParser.buildHyMt2Prompt(Arrays.asList("待\nって", "行こう！"), "Hindi");
+        ok(hyPrompt.contains("Hindi") && hyPrompt.contains("[1] 待って") && hyPrompt.contains("[2] 行こう！"), "Hy-MT2 prompt formats single-turn instruction");
+        ok(OfflineTextParser.buildSystemInstruction("English").length() < 160, "system prompt stays compact for fast prefill");
 
         // Unclosed think block stripped cleanly
         eq(OfflineTextParser.stripThinking("Hello <think>truncated"), "Hello", "strips unclosed think block");
