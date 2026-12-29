@@ -83,6 +83,89 @@ public final class OfflineTextParser {
     }
 
     /**
+     * Single-message prompt tailored to Tencent Hy-MT3-1.8B's verified README wording (102 languages).
+     */
+    public static String buildHyMt3Prompt(List<String> lines, String targetLang) {
+        String lang = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
+        StringBuilder sb = new StringBuilder(Math.max(180, lines.size() * 64));
+        sb.append("Translate the following numbered comic lines into natural spoken ")
+                .append(lang)
+                .append(targetScriptHint(lang))
+                .append(". Keep each [N] tag on its own line. Note that you should only output the translated result without any additional explanation:\n\n");
+        for (int i = 0; i < lines.size(); i++) {
+            String cleaned = normalizeOcrText(lines.get(i));
+            sb.append("[").append(i + 1).append("] ").append(cleaned).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    /** True when the target script typically expands into more tokens per source character (Indic, Arabic, CJK, etc.). */
+    public static boolean isComplexTargetScript(String targetLang) {
+        if (targetLang == null) return false;
+        String k = targetLang.trim().toLowerCase(java.util.Locale.ROOT);
+        switch (k) {
+            case "hindi": case "marathi": case "nepali": case "bengali":
+            case "tamil": case "telugu": case "gujarati": case "kannada":
+            case "malayalam": case "punjabi": case "odia": case "urdu":
+            case "arabic": case "persian": case "hebrew": case "thai":
+            case "georgian": case "greek": case "russian": case "ukrainian":
+            case "bulgarian": case "japanese": case "korean":
+            case "chinese (simplified)": case "chinese (traditional)":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * Computes a tight per-page maxOutputTokens cap (128..768) so runaway repetition stops quickly
+     * without clipping normal manga pages, reducing RAM/KV pressure on 8 GB phones.
+     */
+    public static int estimateMaxOutputTokens(List<String> origLines, String targetLang) {
+        if (origLines == null || origLines.isEmpty()) return 128;
+        int totalChars = 0;
+        for (String s : origLines) {
+            totalChars += normalizeOcrText(s).length();
+        }
+        double perChar = isComplexTargetScript(targetLang) ? 2.2 : 1.5;
+        int est = 36 + origLines.size() * 10 + (int) Math.ceil(totalChars * perChar);
+        int rounded = ((est + 31) / 32) * 32;
+        return Math.max(128, Math.min(768, rounded));
+    }
+
+    /**
+     * Extracts ONLY completed [N] lines while streaming tokens from a local LLM, so bubbles
+     * pop in flicker-free as soon as each newline or subsequent [M] marker arrives.
+     * Any unclosed &lt;think&gt; block is ignored completely.
+     */
+    public static String[] parseCompletedNumberedLines(String partialReply, int expectedCount) {
+        String[] out = new String[Math.max(0, expectedCount)];
+        if (partialReply == null || partialReply.isEmpty() || expectedCount <= 0) return out;
+        String lower = partialReply.toLowerCase(java.util.Locale.ROOT);
+        boolean unclosedThink = lower.lastIndexOf("<think>") > lower.lastIndexOf("</think>");
+        boolean endsWithNewline = !unclosedThink
+                && (partialReply.endsWith("\n") || partialReply.endsWith("\r"));
+        String cleaned = stripThinking(partialReply).replace("\r\n", "\n").replace('\r', '\n');
+        if (cleaned.isEmpty()) return out;
+
+        String[] rawLines = cleaned.split("\n", -1);
+        int completedBoundary = endsWithNewline ? rawLines.length : rawLines.length - 1;
+        for (int i = 0; i < completedBoundary; i++) {
+            String line = rawLines[i].trim();
+            if (line.isEmpty()) continue;
+            Matcher m = LINE_INDEX.matcher(line);
+            if (!m.matches()) continue;
+            String numStr = m.group(1) != null ? m.group(1) : (m.group(2) != null ? m.group(2) : m.group(3));
+            int idx = parseIntSafe(numStr) - 1;
+            String val = stripWrappingQuotes(m.group(4).trim());
+            if (idx >= 0 && idx < expectedCount && !val.isEmpty()) {
+                out[idx] = val;
+            }
+        }
+        return out;
+    }
+
+    /**
      * Collapses vertical CJK/Kana/Hangul OCR line breaks ("何\nを\nし\nて") into fluent text ("何をして"),
      * while turning Latin line breaks into single spaces so translators don't break sentences mid-clause.
      */

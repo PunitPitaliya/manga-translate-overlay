@@ -46,6 +46,15 @@ public final class OfflineModelManager {
         void onError(String message);
     }
 
+    public static final ModelSpec HY_MT3_1_8B = new ModelSpec(
+            AppPrefs.OFFLINE_HY_MT3_1_8B,
+            "Hy-MT3 1.8B Translate (102 langs)",
+            "Hy-MT3-1.8B_int8.litertlm",
+            "https://huggingface.co/litert-community/Hy-MT3-1.8B/resolve/main/Hy-MT3-1.8B_int8.litertlm",
+            1827115008L,
+            "3f85ee21ad6b1b86991a5510ec4669098cea54763a9c46b6aad4d8936d265963"
+    );
+
     public static final ModelSpec QWEN3_1_7B = new ModelSpec(
             AppPrefs.OFFLINE_QWEN3_1_7B,
             "Qwen3 1.7B GPU (wi4b32)",
@@ -94,6 +103,7 @@ public final class OfflineModelManager {
     private OfflineModelManager() {}
 
     public static ModelSpec getSpec(String modelId) {
+        if (AppPrefs.OFFLINE_HY_MT3_1_8B.equals(modelId)) return HY_MT3_1_8B;
         if (AppPrefs.OFFLINE_QWEN35_0_8B.equals(modelId)) return QWEN35_0_8B;
         if (AppPrefs.OFFLINE_QWEN3_0_6B_INT8.equals(modelId)) return QWEN3_0_6B_INT8;
         if (AppPrefs.OFFLINE_HY_MT2_1_8B.equals(modelId)) return HY_MT2_1_8B;
@@ -104,6 +114,15 @@ public final class OfflineModelManager {
 
     public static File modelsDir(Context ctx) {
         File dir = new File(ctx.getNoBackupFilesDir(), "models");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    /** Isolates compiled LiteRT-LM caches per model and backend so unused ~750 MB caches can be cleaned cleanly. */
+    public static File cacheDirFor(Context ctx, String modelId, String backendKey) {
+        String safeModel = (modelId == null || modelId.isEmpty()) ? "default" : modelId.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String safeBackend = "GPU".equalsIgnoreCase(backendKey) ? "gpu" : "cpu";
+        File dir = new File(new File(ctx.getCacheDir(), "litertlm_cache"), safeModel + "/" + safeBackend);
         if (!dir.exists()) dir.mkdirs();
         return dir;
     }
@@ -131,6 +150,8 @@ public final class OfflineModelManager {
         if (f.exists()) ok &= f.delete();
         File p = getPartFile(ctx, spec);
         if (p.exists()) ok &= p.delete();
+        String safeModel = modelId.replaceAll("[^a-zA-Z0-9._-]", "_");
+        deleteDirRecursive(new File(new File(ctx.getCacheDir(), "litertlm_cache"), safeModel));
         return ok;
     }
 
@@ -146,16 +167,27 @@ public final class OfflineModelManager {
         return total;
     }
 
-    /** Deletes all downloaded offline models and partial downloads cleanly. */
+    /** Deletes all downloaded offline models, partial downloads, and compiled LiteRT-LM caches cleanly. */
     public static int deleteAllModels(Context ctx) {
         File dir = modelsDir(ctx);
         File[] files = dir.listFiles();
-        if (files == null) return 0;
         int removed = 0;
-        for (File f : files) {
-            if (f.isFile() && f.delete()) removed++;
+        if (files != null) {
+            for (File f : files) {
+                if (f.isFile() && f.delete()) removed++;
+            }
         }
+        deleteDirRecursive(new File(ctx.getCacheDir(), "litertlm_cache"));
         return removed;
+    }
+
+    private static void deleteDirRecursive(File target) {
+        if (target == null || !target.exists()) return;
+        File[] children = target.listFiles();
+        if (children != null) {
+            for (File c : children) deleteDirRecursive(c);
+        }
+        target.delete();
     }
 
     /** Downloads with HTTP Range resume and manual HTTPS redirect handling, verifying SHA-256 before committing. */
@@ -273,7 +305,7 @@ public final class OfflineModelManager {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
-            conn.setRequestProperty("User-Agent", "MangaTranslateOverlay/2.5.0");
+            conn.setRequestProperty("User-Agent", "MangaTranslateOverlay/2.7.0");
             if (rangeStart > 0) {
                 conn.setRequestProperty("Range", "bytes=" + rangeStart + "-");
             }

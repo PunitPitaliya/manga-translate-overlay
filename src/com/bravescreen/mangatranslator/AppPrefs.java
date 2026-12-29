@@ -18,7 +18,7 @@ public final class AppPrefs {
 
     public static final String KEY_PROVIDER = "provider"; // "gemini" or "openai"
     public static final String KEY_ENGINE_MODE = "engine_mode"; // "vision" | "nokey" | "offline"
-    public static final String KEY_OFFLINE_MODEL = "offline_model"; // "qwen3-1.7b" | "qwen3.5-0.8b" | "mlkit-fast"
+    public static final String KEY_OFFLINE_MODEL = "offline_model"; // "hy-mt3-1.8b" | "hy-mt2-1.8b" | "qwen3-1.7b" | ...
     public static final String KEY_OFFLINE_BACKEND = "offline_backend"; // "gpu_auto" | "cpu"
     public static final String KEY_INSTANT_PREVIEW = "instant_preview";
     public static final String KEY_API_KEY = "api_key";
@@ -39,6 +39,7 @@ public final class AppPrefs {
     public static final String MODE_NOKEY = "nokey";
     public static final String MODE_OFFLINE = "offline";
 
+    public static final String OFFLINE_HY_MT3_1_8B = "hy-mt3-1.8b";
     public static final String OFFLINE_QWEN3_1_7B = "qwen3-1.7b";
     public static final String OFFLINE_QWEN3_1_7B_INT8 = "qwen3-1.7b-int8";
     public static final String OFFLINE_HY_MT2_1_8B = "hy-mt2-1.8b";
@@ -123,15 +124,17 @@ public final class AppPrefs {
     }
 
     public String getOfflineModel() {
-        String m = prefs.getString(KEY_OFFLINE_MODEL, OFFLINE_QWEN3_1_7B);
-        if (OFFLINE_QWEN3_1_7B_INT8.equals(m)
+        String m = prefs.getString(KEY_OFFLINE_MODEL, OFFLINE_HY_MT3_1_8B);
+        if (OFFLINE_HY_MT3_1_8B.equals(m)
+                || OFFLINE_QWEN3_1_7B.equals(m)
+                || OFFLINE_QWEN3_1_7B_INT8.equals(m)
                 || OFFLINE_HY_MT2_1_8B.equals(m)
                 || OFFLINE_QWEN3_0_6B_INT8.equals(m)
                 || OFFLINE_QWEN35_0_8B.equals(m)
                 || OFFLINE_MLKIT_FAST.equals(m)) {
             return m;
         }
-        return OFFLINE_QWEN3_1_7B;
+        return OFFLINE_HY_MT3_1_8B;
     }
 
     public String getOfflineBackend() {

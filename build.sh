@@ -58,7 +58,7 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=Manga Translate Overlay,O=Local Build,C=IN" >/dev/null 2>&1
 fi
 
-echo "==> 4. Building signed release APK + Play Store AAB via Gradle (API 35 target, LiteRT-LM 0.19.1)"
+echo "==> 4. Building signed release APK + Play Store AAB via Gradle (API 35 target, LiteRT-LM 0.21.0)"
 export ANDROID_HOME="$SDK"
 export ANDROID_SDK_ROOT="$SDK"
 export KEYSTORE_PASS="$KEY_PASS"

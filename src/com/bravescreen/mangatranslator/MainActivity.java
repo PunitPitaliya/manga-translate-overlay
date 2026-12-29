@@ -88,24 +88,26 @@ public final class MainActivity extends Activity {
     private static final int[] SENS_VALS = {8, 12, 22};
 
     private static final String[] OFFLINE_MODEL_LABELS = {
-            "Qwen3 0.6B Turbo GPU (328 MB — Fastest GPU, 81 tok/s)",
+            "Hy-MT3 1.8B Translate (1.74 GB — Best 102 langs, 8 GB RAM)",
             "Hy-MT2 1.8B Translate (1.70 GB — Dedicated 33 langs)",
+            "Qwen3 0.6B Turbo GPU (328 MB — Fastest GPU, 81 tok/s)",
             "Qwen3 1.7B INT8 (1.63 GB — Fast CPU+GPU, Natural)",
             "Qwen3 1.7B GPU (932 MB — Fast 1.7B GPU decode)",
             "Qwen3 0.6B INT8 (585 MB — Fast CPU)",
             "ML Kit Translate Only (~30 MB/lang — Instant ~100ms)"
     };
     private static final String[] OFFLINE_MODEL_IDS = {
-            AppPrefs.OFFLINE_QWEN35_0_8B,
+            AppPrefs.OFFLINE_HY_MT3_1_8B,
             AppPrefs.OFFLINE_HY_MT2_1_8B,
+            AppPrefs.OFFLINE_QWEN35_0_8B,
             AppPrefs.OFFLINE_QWEN3_1_7B_INT8,
             AppPrefs.OFFLINE_QWEN3_1_7B,
             AppPrefs.OFFLINE_QWEN3_0_6B_INT8,
             AppPrefs.OFFLINE_MLKIT_FAST
     };
     private static final String[] OFFLINE_BACKEND_LABELS = {
-            "Auto (GPU if supported → CPU fallback)",
-            "CPU Only (multi-core)"
+            "Auto (GPU if supported → 4 big-core CPU fallback)",
+            "CPU Only (4 big cores — cooler & faster)"
     };
     private static final String[] FONT_FAMILY_LABELS = {
             "Sans-Serif", "Serif / Book", "Condensed (Manga)", "Monospace",
@@ -664,7 +666,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.6");
+        verChip.setText("v2.7");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -803,7 +805,7 @@ public final class MainActivity extends Activity {
         heading(offCard, "100% Offline Natural AI");
 
         TextView offIntro = new TextView(this);
-        offIntro.setText("Zero API keys and zero internet after download. Runs parallel ML Kit OCR (JP/KR/ZH/Devanagari HI & MR/15 Latin), pre-warms your model on start, and caches Qwen3 system prompts for max speed. Pick Qwen3 0.6B Turbo GPU (328 MB, fastest GPU), Hy-MT2 1.8B (1.70 GB, dedicated 33-lang translator), or INT8 models (fast CPU). Optional ML Kit packs exclude Malayalam, Punjabi, Odia, and Nepali.");
+        offIntro.setText("Zero API keys and zero internet after download. Uses LiteRT-LM 0.21.0 (built-in OpenCL sampler + YNNPACK CPU), live bubble-by-bubble streaming, greedy decoding, and 4 big-core CPU fallback tuned for 8 GB physical RAM. Recommended: Hy-MT3 1.8B (1.74 GB, 102 langs including Hindi & Indic). Compiled caches auto-build after download and delete cleanly with the model.");
         offIntro.setTextColor(pal.textBody);
         offIntro.setTextSize(12f);
         offIntro.setLineSpacing(dp(2), 1.08f);
@@ -1556,9 +1558,9 @@ public final class MainActivity extends Activity {
                 () -> showInfoDialog("Open-Source & SDK Attribution",
                         "• Google AI Edge LiteRT-LM (Apache 2.0)\n"
                                 + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
-                                + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
+                                + "• Hy-MT3 1.8B & Hy-MT2 1.8B translation models by Tencent & litert-community (Apache 2.0)\n"
                                 + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n\n"
-                                + "Manga Translate Overlay v2.6.0 (targetSdk 35)\n"
+                                + "Manga Translate Overlay v2.7.0 (targetSdk 35)\n"
                                 + "Zero ad or tracking SDKs bundled."));
 
         actionListRow(ctrlCard, "Open Hosted Privacy Policy ↗", "View full document on GitHub in your browser", ACCENT_VISION, () -> {
@@ -1570,7 +1572,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView footer = new TextView(this);
-        footer.setText("Manga Translate Overlay v2.6.0 • HTTPS-only • No backup • Zero tracking");
+        footer.setText("Manga Translate Overlay v2.7.0 • HTTPS-only • No backup • Zero tracking");
         footer.setTextColor(pal.textSecondary);
         footer.setTextSize(11f);
         footer.setGravity(Gravity.CENTER);
@@ -1776,7 +1778,7 @@ public final class MainActivity extends Activity {
 
     private String currentSelectedOfflineModelId() {
         int pos = spOfflineModel != null ? spOfflineModel.getSelectedItemPosition() : 0;
-        if (pos < 0 || pos >= OFFLINE_MODEL_IDS.length) return AppPrefs.OFFLINE_QWEN3_1_7B;
+        if (pos < 0 || pos >= OFFLINE_MODEL_IDS.length) return AppPrefs.OFFLINE_HY_MT3_1_8B;
         return OFFLINE_MODEL_IDS[pos];
     }
 
@@ -1894,12 +1896,18 @@ public final class MainActivity extends Activity {
 
                     @Override
                     public void onSuccess(File modelFile) {
+                        final String backendPref = prefs.getOfflineBackend();
                         runOnUiThread(() -> {
                             isDownloadingModel = false;
                             spOfflineModel.setEnabled(true);
                             refreshOfflineStatus();
-                            Toast.makeText(MainActivity.this, "Offline model verified & ready!", Toast.LENGTH_LONG).show();
+                            tvOfflineStatus.setText("Verified! Pre-compiling cache for faster first page...");
+                            Toast.makeText(MainActivity.this, "Offline model verified — building fast cache...", Toast.LENGTH_LONG).show();
                         });
+                        LocalLlmTranslator.precompileOnceAsync(getApplicationContext(), modelId, backendPref,
+                                msg -> runOnUiThread(() -> {
+                                    if (tvOfflineStatus != null) tvOfflineStatus.setText(msg);
+                                }));
                     }
 
                     @Override

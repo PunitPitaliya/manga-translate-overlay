@@ -1,6 +1,6 @@
-# Google Play Store Publishing Guide — Manga Translate Overlay (`v2.6.0`)
+# Google Play Store Publishing Guide — Manga Translate Overlay (`v2.7.0`)
 
-Ready-to-paste copy and exact policy declarations for submitting `downloads/manga-translate-overlay.aab` (`versionCode 16`, `versionName 2.6.0`, `targetSdk 35`) to Google Play Console.
+Ready-to-paste copy and exact policy declarations for submitting `downloads/manga-translate-overlay.aab` (`versionCode 17`, `versionName 2.7.0`, `targetSdk 35`) to Google Play Console.
 
 ## 1. Store Listing Copy
 
@@ -13,7 +13,7 @@ Ready-to-paste copy and exact policy declarations for submitting `downloads/mang
 
   KEY FEATURES
   • 3 Translation Modes — pick your privacy & speed level:
-    1) 100% Offline AI: Bundled ML Kit OCR + optional on-device Hy-MT2 1.8B or Qwen3 models (Apache 2.0, zero internet after download).
+    1) 100% Offline AI: Bundled ML Kit OCR + optional on-device Hy-MT3 1.8B (102 langs), Hy-MT2 1.8B, or Qwen3 models (Apache 2.0, live bubble-by-bubble streaming, zero internet after download).
     2) Online Free (No Key): On-device OCR sends only extracted text (~1 KB/page) — screenshots never leave your phone.
     3) Vision AI (BYO Key): Connect your own Gemini or OpenAI-compatible HTTPS API key for complex stylized fonts and SFX.
   • 30 Source × 52 Target Languages (Searchable + Select All): Japanese, Korean, Chinese (Simplified & Traditional), Hindi, Marathi, Spanish, French, German, Arabic, Russian, and more. Live Language Trust badges clearly show which scripts work offline vs require Vision AI.

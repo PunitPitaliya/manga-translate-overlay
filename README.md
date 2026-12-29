@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.6.0`)
+## Direct Download (`v2.7.0`)
 
-- **Android 14/15 APK (`arm64-v8a`, `58,530,266` bytes):**
+- **Android 14/15 APK (`arm64-v8a`, `60,134,631` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `587b505e8b03dd8f43f2ab60674396d4aa551a87a00162290b0f3d489718a632`
-- **Google Play Store Bundle (`.aab`, `29,240,082` bytes — splits enabled):**
+  SHA-256: `1ea552125dc1ed0636fe123d2ed29e17ad023e9e982a532a30e5c65faa49b99f`
+- **Google Play Store Bundle (`.aab`, `30,937,095` bytes — splits enabled):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `a4e8aa85907496687edbb2517f976a401954a918cc2535c897d1df8e76dfa3a3`
+  SHA-256: `7b6d8509a81771add16ae1d725e49eaaa4b8c750a93ccbda83fbcb1dd0b77aa8`
 - **Privacy Policy (Play Console URL):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Play Store Submission Guide (copy, Data Safety, MediaProjection declaration):**
@@ -19,9 +19,16 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.5.2` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
+Installs right over `v1.0.0–v2.6.0` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
 
-## What's New in `v2.6.0`
+## What's New in `v2.7.0`
+- **New #1 Recommended Offline Model — `Hy-MT3 1.8B Translate` (`1.74 GB`, Universal CPU+GPU, Apache 2.0, no login):** Tencent's newest translation model covering **102 languages** (up from 33 in `Hy-MT2 1.8B`), including strong Hindi & Indic support. Uses the universal CPU+GPU `.litertlm` build to stay safe on **Adreno 650 (Snapdragon 870)** and fit cleanly inside **8 GB physical RAM** (without spilling into slower virtual/Extended RAM). All 5 earlier models remain available so existing downloads keep working untouched.
+- **Upgraded to `LiteRT-LM 0.21.0`:** embeds the OpenCL sampler directly inside the runtime (eliminating external sampler CPU-fallback overhead on Adreno GPUs), adds the experimental **YNNPACK CPU backend**, and improves GPU memory usage & streaming stability.
+- **Live Bubble-by-Bubble Streaming (`sendMessageAsync`):** bubbles now upgrade flicker-free on screen as soon as each `[N]` line completes (never polluting `TextTranslationCache` with partial lines or leaking unclosed `<think>` blocks), with a safe `65s` cancellation timeout.
+- **Dynamic Output Cap & Near-Greedy Decoding:** scales per-page `maxOutputTokens` (`128..768` based on text length and script complexity) to cut runaway loops and KV pressure; switches `Hy-MT3`/`Hy-MT2` to greedy decoding (`topK=1, temp=0.0`) and `Qwen3` to `topK=4, temp=0.08` to reduce Hindi/English script mixing.
+- **4 Big-Core CPU Fallback & Isolated Cache Management:** caps CPU fallback at **4 performance threads** on 8-core `big.LITTLE` chips (e.g. Snapdragon 870 `1×3.2 + 3×2.42 GHz`) so threads don't stall on efficiency cores; isolates compiled shader/CPU caches per model+backend (`litertlm_cache/<model>/<gpu|cpu>`), auto-precompiles cache once after download (closing immediately so idle UI doesn't hold RAM), and recursively removes stale ~750 MB caches on model deletion.
+
+## Previous Highlights (`v2.6.0`)
 - **Searchable `Select All` language pickers (30 source × 52 target):**
   - Renamed quick preset to **`Select All`** (enables all 30 source scripts in 1 tap) and **`Search…`** opening a live-filtered source picker with **`Select All (30)` / `Select Shown (N)`**, **`Reset → JP`**, count readout, and `OFFLINE` / `VISION` badges per language.
   - Replaced the target dropdown with a searchable **52-language picker** showing `ML Kit ✓` / `LLM/Cloud` badges and saving your pick immediately on tap.
@@ -130,7 +137,7 @@ Installs right over `v1.0.0–v2.5.2` using the same signing key (`29af0e93...e9
 | --- | --- | --- | --- |
 | **Vision AI** | Yes (~150–300 KB image) | Free-tier key (Gemini / OpenAI-compatible) | `gemini-3.5-flash-lite` or OpenAI-compatible Vision |
 | **Online Free** | Yes (~1 KB text only) | None | Bundled **ML Kit OCR v2** + indexed HTTPS text batching |
-| **Offline AI** | **No** (after download) | None | Bundled **ML Kit OCR v2** + **LiteRT-LM `0.19.1`** (`Qwen3 1.7B` 932 MB / `Qwen3 0.6B` 328 MB) + optional **ML Kit Translate** (~30 MB/lang fallback) |
+| **Offline AI** | **No** (after download) | None | Bundled **ML Kit OCR v2** + **LiteRT-LM `0.21.0`** (`Hy-MT3 1.8B` 1.74 GB / `Hy-MT2 1.8B` / `Qwen3`) + optional **ML Kit Translate** (~30 MB/lang fallback) |
 
 *Script & Pack Limitations:*
 - *Bundled ML Kit OCR v2 supports **21 of 30 source languages** offline: Japanese, Korean, Chinese (Simplified & Traditional), Devanagari (`Hindi`, `Marathi`), and 15 Latin languages (`en`, `de`, `fr`, `es`, `it`, `pt`, `pl`, `tr`, `nl`, `sv`, `cs`, `id`, `vi`, `ms`, `tl`). The remaining 9 scripts (**Thai, Bengali, Tamil, Telugu, Urdu, Russian, Ukrainian, Arabic, Persian**) require **Vision AI** mode for OCR.*

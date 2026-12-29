@@ -1109,11 +1109,14 @@ public final class OverlayService extends Service {
                     engineLabel = "Instant text cache (" + textCache.size() + " mem)";
                 } else if (useLlm) {
                     // Stage 1 (Dual-Pass): preview ONLY uncached misses merged with instant cached hits.
-                    // Never write Stage 1 previews into textCache.
+                    // Never write Stage 1 previews or streaming partials into textCache.
+                    final List<MangaBlock> previewBase = new ArrayList<>(misses);
                     if (prefs.isInstantPreviewEnabled()) {
                         try {
                             List<MangaBlock> fastMisses = mlKitTranslator.translateBlocks(misses, targetLang);
                             if (gen == captureGen.get() && fastMisses.size() == misses.size()) {
+                                previewBase.clear();
+                                previewBase.addAll(fastMisses);
                                 List<MangaBlock> previewBlocks = new ArrayList<>(totalOcr);
                                 for (MangaBlock m : merged) if (m != null) previewBlocks.add(m);
                                 for (MangaBlock fb : fastMisses) if (fb != null) previewBlocks.add(fb);
@@ -1133,13 +1136,47 @@ public final class OverlayService extends Service {
                         }
                     }
 
+                    final String targetCode = FreeTranslateBatcher.targetLangCode(targetLang);
+                    final int totalMisses = misses.size();
                     offlineLlmBusy = true;
                     LocalLlmTranslator.TranslationResult llmRes;
                     try {
                         llmRes = localLlmTranslator.translateBlocks(
                                 misses, modelId, backendPref, targetLang, mlKitTranslator,
                                 status -> mainHandler.post(() ->
-                                        Toast.makeText(OverlayService.this, status, Toast.LENGTH_SHORT).show())
+                                        Toast.makeText(OverlayService.this, status, Toast.LENGTH_SHORT).show()),
+                                (completedLines, completedCount, backendName) -> {
+                                    if (gen != captureGen.get() || completedCount <= 0) return;
+                                    List<MangaBlock> liveBlocks = new ArrayList<>(totalOcr);
+                                    for (MangaBlock m : merged) if (m != null) liveBlocks.add(m);
+                                    for (int k = 0; k < totalMisses; k++) {
+                                        MangaBlock base = previewBase.get(k);
+                                        String cand = (completedLines != null && k < completedLines.length) ? completedLines[k] : null;
+                                        String normOrig = OfflineTextParser.normalizeOcrText(base.orig);
+                                        boolean sameLang = base.lang != null && !base.lang.isEmpty()
+                                                && !"auto".equals(base.lang) && base.lang.equalsIgnoreCase(targetCode);
+                                        boolean echoed = cand != null && !sameLang
+                                                && normOrig.length() >= 3 && cand.trim().equalsIgnoreCase(normOrig);
+                                        if (cand != null && !cand.trim().isEmpty() && !echoed) {
+                                            liveBlocks.add(new MangaBlock(
+                                                    base.yMin, base.xMin, base.yMax, base.xMax,
+                                                    base.orig, cand.trim(), base.lang, base.shape, base.bgColor, base.textColor));
+                                        } else if (base.text != null && !base.text.isEmpty() && !base.text.equals(base.orig)) {
+                                            liveBlocks.add(base);
+                                        }
+                                    }
+                                    if (!liveBlocks.isEmpty()) {
+                                        long liveMs = System.currentTimeMillis() - startMs;
+                                        final VisionClient.Result liveRes = new VisionClient.Result(liveBlocks, liveMs, 0, modelId);
+                                        final String liveMeta = "✨ Streaming " + completedCount + "/" + totalMisses
+                                                + " (" + backendName + ")";
+                                        mainHandler.post(() -> {
+                                            if (gen == captureGen.get()) {
+                                                showOverlayPreview(liveRes, liveMeta);
+                                            }
+                                        });
+                                    }
+                                }
                         );
                     } finally {
                         offlineLlmBusy = false;

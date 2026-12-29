@@ -79,6 +79,35 @@ public final class OfflineTextParserTest {
         ok(OfflineTextParser.isLatinSourceLang("en") && OfflineTextParser.isLatinSourceLang("tl"), "recognizes expanded Latin source langs");
         ok(OfflineTextParser.isDevanagariSourceLang("hi") && OfflineTextParser.isDevanagariSourceLang("mr"), "recognizes Devanagari source langs");
 
+        // 7. v2.7.0: Hy-MT3 prompt, dynamic maxOutputTokens cap, and streaming completed-line parser
+        String hy3 = OfflineTextParser.buildHyMt3Prompt(Arrays.asList("What's wrong?", "Let's go!"), "Hindi");
+        ok(hy3.contains("Hindi") && hy3.contains("Devanagari") && hy3.contains("[1] What's wrong?") && hy3.contains("[2] Let's go!"),
+                "Hy-MT3 prompt enforces target script and numbering");
+        ok(hy3.contains("without any additional explanation"), "Hy-MT3 prompt uses official concise phrasing");
+
+        int smallCap = OfflineTextParser.estimateMaxOutputTokens(Collections.singletonList("Wait!"), "English");
+        int hiCap = OfflineTextParser.estimateMaxOutputTokens(Arrays.asList("What are you doing right now?", "Stop talking and run!"), "Hindi");
+        StringBuilder huge = new StringBuilder();
+        for (int i = 0; i < 60; i++) huge.append("Very long manga monologue sentence. ");
+        int maxCap = OfflineTextParser.estimateMaxOutputTokens(Collections.singletonList(huge.toString()), "Hindi");
+        ok(smallCap == 128, "small single bubble clamps to 128 token cap");
+        ok(hiCap > smallCap && hiCap < 768 && (hiCap % 32 == 0), "multi-bubble Hindi scales cleanly on 32-token grid");
+        ok(maxCap == 768, "huge page caps cleanly at 768 tokens");
+        ok(OfflineTextParser.isComplexTargetScript("Hindi") && !OfflineTextParser.isComplexTargetScript("English"),
+                "complex script detection covers Hindi vs English");
+
+        String[] partial1 = OfflineTextParser.parseCompletedNumberedLines("[1] रुको!\n[2] तुम क्या कर", 3);
+        eq(partial1[0], "रुको!", "streaming emits completed line 1");
+        ok(partial1[1] == null, "streaming hides incomplete line 2 until newline");
+        ok(partial1[2] == null, "streaming keeps missing line 3 null");
+
+        String[] partialThink = OfflineTextParser.parseCompletedNumberedLines("<think>hmm\n[1] fake\n", 2);
+        ok(partialThink[0] == null, "streaming never leaks unclosed <think> content");
+
+        String[] partialClosed = OfflineTextParser.parseCompletedNumberedLines("<think>done</think>\n[1] Wait!\n[2] Hurry!\n", 2);
+        eq(partialClosed[0], "Wait!", "streaming strips closed think block and keeps line 1");
+        eq(partialClosed[1], "Hurry!", "streaming emits completed line 2 after newline");
+
         System.out.println("OfflineTextParserTest PASSED (" + passed + " assertions)");
     }
 }

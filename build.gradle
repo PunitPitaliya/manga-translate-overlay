@@ -1,3 +1,14 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // litertlm-android 0.20.0+ ships Java 25 (class major 69) bytecode; R8/D8 9.6.3 dexes it cleanly on JDK 21.
+        classpath 'com.android.tools:r8:9.6.3'
+    }
+}
+
 plugins {
     id 'com.android.application' version '8.6.1'
 }
@@ -10,8 +21,8 @@ android {
         applicationId 'com.bravescreen.mangatranslator'
         minSdk 26
         targetSdk 35
-        versionCode 16
-        versionName '2.6.0'
+        versionCode 17
+        versionName '2.7.0'
         resourceConfigurations += ['en']
 
         ndk {
@@ -100,6 +111,14 @@ dependencies {
     // On-device ML Kit Translate (~30 MB per language pack, instant offline fallback)
     implementation 'com.google.mlkit:translate:17.0.3'
 
-    // Google AI Edge LiteRT-LM (runs ~328 MB - 932 MB quantized Qwen3 .litertlm models offline!)
-    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.19.1'
+    // Google AI Edge LiteRT-LM 0.21.0 (Hy-MT3 1.8B, Qwen3.5, built-in OpenCL sampler, YNNPACK CPU)
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.21.0'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    def javac25 = System.getenv('JAVAC_25') ?: '/usr/lib/jvm/java-25-openjdk-amd64/bin/javac'
+    if (file(javac25).exists()) {
+        options.fork = true
+        options.forkOptions.executable = javac25
+    }
 }
