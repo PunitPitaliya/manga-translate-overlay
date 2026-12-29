@@ -15,18 +15,48 @@ public final class OfflineTextParser {
 
     private OfflineTextParser() {}
 
-    /** Compact system instruction (~40 tokens) tuned for fast prefill & natural comic dialogue. */
+    /** Returns a compact native-script reminder so small local LLMs don't echo English or output romanized Hinglish. */
+    public static String targetScriptHint(String targetLang) {
+        if (targetLang == null) return "";
+        String k = targetLang.trim().toLowerCase(java.util.Locale.ROOT);
+        switch (k) {
+            case "hindi": case "marathi": case "nepali": return " (use Devanagari script, e.g. हिन्दी — no English/romanization)";
+            case "bengali": return " (use Bengali script — no English/romanization)";
+            case "tamil": return " (use Tamil script — no English/romanization)";
+            case "telugu": return " (use Telugu script — no English/romanization)";
+            case "gujarati": return " (use Gujarati script)";
+            case "kannada": return " (use Kannada script)";
+            case "malayalam": return " (use Malayalam script)";
+            case "punjabi": return " (use Gurmukhi script)";
+            case "odia": return " (use Odia script)";
+            case "urdu": return " (use Urdu/Arabic script)";
+            case "arabic": return " (use Arabic script)";
+            case "persian": return " (use Persian script)";
+            case "hebrew": return " (use Hebrew script)";
+            case "russian": case "ukrainian": case "bulgarian": return " (use Cyrillic script)";
+            case "greek": return " (use Greek script)";
+            case "georgian": return " (use Georgian script)";
+            case "japanese": return " (use Japanese kana/kanji)";
+            case "korean": return " (use Korean Hangul)";
+            case "chinese (simplified)": return " (use Simplified Chinese characters)";
+            case "chinese (traditional)": return " (use Traditional Chinese characters)";
+            case "thai": return " (use Thai script)";
+            default: return "";
+        }
+    }
+
+    /** Compact system instruction (~45 tokens) tuned for fast prefill, natural dialogue, and strict target script. */
     public static String buildSystemInstruction(String targetLang) {
         String lang = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
-        return "Translate numbered comic bubbles into concise, natural " + lang + " dialogue using page context. "
-                + "Output ONLY [N] translated lines, no notes or romaji.";
+        return "Translate numbered bubbles into natural " + lang + targetScriptHint(lang)
+                + ". Never echo source text. Output ONLY [N] lines.";
     }
 
     /** Formats all speech bubbles from a single page together so the local LLM gets full page context. */
     public static String buildBatchPrompt(List<String> lines, String targetLang) {
         String lang = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
-        StringBuilder sb = new StringBuilder(Math.max(128, lines.size() * 64));
-        sb.append("To ").append(lang).append(":\n");
+        StringBuilder sb = new StringBuilder(Math.max(160, lines.size() * 64));
+        sb.append("Translate into ").append(lang).append(targetScriptHint(lang)).append(":\n");
         for (int i = 0; i < lines.size(); i++) {
             String cleaned = normalizeOcrText(lines.get(i));
             sb.append("[").append(i + 1).append("] ").append(cleaned).append('\n');
@@ -40,10 +70,11 @@ public final class OfflineTextParser {
      */
     public static String buildHyMt2Prompt(List<String> lines, String targetLang) {
         String lang = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
-        StringBuilder sb = new StringBuilder(Math.max(160, lines.size() * 64));
+        StringBuilder sb = new StringBuilder(Math.max(180, lines.size() * 64));
         sb.append("Translate the following numbered manga bubbles into natural, conversational ")
                 .append(lang)
-                .append(". Keep the exact [N] numbering, one per line. Only output the translated lines without any additional explanation:\n\n");
+                .append(targetScriptHint(lang))
+                .append(". Keep the exact [N] numbering, one per line. Never leave lines untranslated. Only output the translated lines:\n\n");
         for (int i = 0; i < lines.size(); i++) {
             String cleaned = normalizeOcrText(lines.get(i));
             sb.append("[").append(i + 1).append("] ").append(cleaned).append('\n');
@@ -223,11 +254,63 @@ public final class OfflineTextParser {
             return "ru";
         }
         if (latin > 0 && enabledSourceLangs != null) {
-            for (String code : enabledSourceLangs) {
-                if (isLatinSourceLang(code)) return code;
-            }
+            return detectLatinLang(text, enabledSourceLangs);
         }
         return "auto";
+    }
+
+    /** Lightweight diacritic + stopword detector for the 15 supported Latin source languages. */
+    static String detectLatinLang(String text, List<String> enabledSourceLangs) {
+        List<String> latinEnabled = new java.util.ArrayList<>();
+        for (String code : enabledSourceLangs) {
+            if (isLatinSourceLang(code)) latinEnabled.add(code);
+        }
+        if (latinEnabled.isEmpty()) return "auto";
+        if (latinEnabled.size() == 1) return latinEnabled.get(0);
+
+        String low = " " + text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}]+", " ") + " ";
+        // Fast unambiguous diacritic checks first (excluding â/ê/ô/ã/õ which also appear in French/Portuguese).
+        if (latinEnabled.contains("vi") && text.matches(".*[ăđơưĂĐƠƯảạắằẳẵặấầẩẫậẻẽẹếềểễệỉĩịỏọốồổỗộớờởỡợủũụứừửữựỳỷỹỵ].*")) return "vi";
+        if (latinEnabled.contains("tr") && text.matches(".*[ğĞşŞıİ].*")) return "tr";
+        if (latinEnabled.contains("pl") && text.matches(".*[ąćęłńśźżĄĆĘŁŃŚŹŻ].*")) return "pl";
+        if (latinEnabled.contains("cs") && text.matches(".*[ěščřžůĚŠČŘŽŮ].*")) return "cs";
+        if (latinEnabled.contains("de") && text.contains("ß")) return "de";
+        if (latinEnabled.contains("pt") && text.matches(".*[ãõÃÕ].*")) return "pt";
+        if (latinEnabled.contains("es") && (text.contains("ñ") || text.contains("Ñ") || text.contains("¿") || text.contains("¡"))) return "es";
+        if (latinEnabled.contains("sv") && text.matches(".*[åÅ].*")) return "sv";
+
+        String bestCode = latinEnabled.contains("en") ? "en" : latinEnabled.get(0);
+        int bestScore = 0;
+        String[][] hints = {
+                {"en", " the ", " you ", " and ", " not ", " what ", " that ", " this ", " are ", " have ", " for ", " with ", " is ", " it ", " my "},
+                {"es", " el ", " la ", " que ", " de ", " no ", " por ", " con ", " para ", " los ", " las ", " una ", " pero ", " qué ", " está "},
+                {"fr", " le ", " la ", " les ", " des ", " que ", " pas ", " pour ", " dans ", " est ", " une ", " avec ", " je ", " tu ", " vous ", " mais "},
+                {"de", " der ", " die ", " das ", " und ", " ist ", " nicht ", " ich ", " du ", " ein ", " eine ", " mit ", " sie ", " was ", " aber "},
+                {"pt", " que ", " não ", " com ", " para ", " uma ", " você ", " isso ", " está ", " mas ", " os ", " as ", " do ", " da ", " eu "},
+                {"it", " che ", " non ", " per ", " con ", " una ", " sono ", " degli ", " della ", " questo ", " ma ", " io ", " tu ", " il "},
+                {"nl", " het ", " een ", " dat ", " niet ", " van ", " met ", " voor ", " maar ", " zijn ", " ik ", " je ", " en ", " op "},
+                {"id", " yang ", " dan ", " tidak ", " ini ", " itu ", " aku ", " kamu ", " untuk ", " dengan ", " dari ", " apa ", " bisa ", " sudah "},
+                {"ms", " yang ", " dan ", " tidak ", " ini ", " itu ", " saya ", " awak ", " untuk ", " dengan ", " daripada ", " boleh ", " sudah "},
+                {"tl", " ang ", " ng ", " mga ", " hindi ", " ako ", " ikaw ", " siya ", " ito ", " iyan ", " na ", " sa ", " lang ", " naman "},
+                {"pl", " nie ", " jest ", " się ", " jak ", " ale ", " czy ", " tak ", " bardzo ", " tylko ", " to ", " ja ", " ty "},
+                {"tr", " bir ", " ve ", " bu ", " ne ", " değil ", " için ", " ben ", " sen ", " çok ", " ama ", " var ", " yok "},
+                {"sv", " och ", " att ", " det ", " som ", " jag ", " inte ", " för ", " med ", " är ", " en ", " ett ", " på "},
+                {"cs", " že ", " ale ", " jako ", " pro ", " není ", " jsem ", " co ", " tak ", " to ", " se ", " na "},
+                {"vi", " không ", " của ", " là ", " và ", " tôi ", " bạn ", " anh ", " em ", " này ", " đó ", " có ", " một "}
+        };
+        for (String[] row : hints) {
+            String code = row[0];
+            if (!latinEnabled.contains(code)) continue;
+            int score = 0;
+            for (int k = 1; k < row.length; k++) {
+                if (low.contains(row[k])) score++;
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestCode = code;
+            }
+        }
+        return bestCode;
     }
 
     public static boolean isLatinSourceLang(String code) {

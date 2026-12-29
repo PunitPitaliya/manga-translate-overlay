@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.5.2`)
+## Direct Download (`v2.6.0`)
 
-- **Android 14/15 APK (`arm64-v8a`, `58,513,884` bytes):**
+- **Android 14/15 APK (`arm64-v8a`, `58,530,266` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `9267350b78084faa083df8ce3ce42b36ccbd5e59d6c9a3200d52ba47055cbc60`
-- **Google Play Store Bundle (`.aab`, `29,229,228` bytes — splits enabled):**
+  SHA-256: `587b505e8b03dd8f43f2ab60674396d4aa551a87a00162290b0f3d489718a632`
+- **Google Play Store Bundle (`.aab`, `29,240,082` bytes — splits enabled):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `81095d73f7d3f2dfa1ff8f51caec94b1316d65c8dd0e12726fd04917c2d1a232`
+  SHA-256: `a4e8aa85907496687edbb2517f976a401954a918cc2535c897d1df8e76dfa3a3`
 - **Privacy Policy (Play Console URL):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Play Store Submission Guide (copy, Data Safety, MediaProjection declaration):**
@@ -19,9 +19,19 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.5.1` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
+Installs right over `v1.0.0–v2.5.2` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
 
-## What's New in `v2.5.2`
+## What's New in `v2.6.0`
+- **Searchable `Select All` language pickers (30 source × 52 target):**
+  - Renamed quick preset to **`Select All`** (enables all 30 source scripts in 1 tap) and **`Search…`** opening a live-filtered source picker with **`Select All (30)` / `Select Shown (N)`**, **`Reset → JP`**, count readout, and `OFFLINE` / `VISION` badges per language.
+  - Replaced the target dropdown with a searchable **52-language picker** showing `ML Kit ✓` / `LLM/Cloud` badges and saving your pick immediately on tap.
+- **English → Hindi & all-language translation fixes (3 root causes fixed):**
+  1. **Immediate persistence:** changing target language, sharpness, or translation mode (and `onPause()`) now saves immediately so switching `Translate into` to **Hindi** (or any language) takes effect right away instead of reverting to `English`.
+  2. **No silent English echoing:** added explicit native-script instructions (`Devanagari`, `Bengali`, `Tamil`, `Telugu`, `Gujarati`, `Kannada`, `Malayalam`, `Gurmukhi`, `Odia`, `Urdu`, `Arabic`, `Persian`, `Hebrew`, `Cyrillic`, `Greek`, `Georgian`, `Japanese`, `Korean`, `ZH-Hans`, `ZH-Hant`, `Thai`) across all 4 prompt builders (`OfflineTextParser` + `MangaJsonParser`). `LocalLlmTranslator` now triggers `ML Kit` fallback instead of counting verbatim echoed source text as a success, and `FreeTextTranslator` retries echoed/blank bubbles with explicit `sl` and reports errors instead of silently returning raw English.
+  3. **Latin language detection:** replaced first-enabled fallback with diacritic + stopword heuristics across all 15 Latin source languages (and fixed Vietnamese/Romance diacritic overlap so Portuguese and French aren't misclassified as Vietnamese).
+- **Custom translated text & box colors (`⚙ Settings → Style`):** added `Auto`, 9 quick color swatches, and a validated **`Hex…`** input (`#RGB` / `#RRGGBB` / blank for Auto) for both **Text color** and **Box color**, rendered live in `StylePreviewView` and `BubbleOverlayView` (with auto-contrasting ink if only Box color is overridden).
+
+## Previous Highlights (`v2.5.2`)
 - **Justified text paragraphs across the app:** applied Android's native inter-word justification (`JUSTIFICATION_MODE_INTER_WORD`, `HYPHENATION_FREQUENCY_NONE`, API 26+) to every multi-line description, hint, Trust & Privacy row, Language Trust detail, and Privacy / Screen Capture Disclosure dialog.
 - **New `Justify` option for translated bubbles:** added `Justify` (`BubbleStyle.ALIGN_JUSTIFY`) as the 4th option in **`⚙ Settings → Style → Text align`**, wired into both live `StylePreviewView` and `BubbleOverlayView`.
 
@@ -137,4 +147,4 @@ chmod +x build.sh
 KEYSTORE_PASS=yourpass ./build.sh
 ```
 
-Runs all **10 pure-JVM test suites** (`MangaJsonParserTest`, `ScrollDetectorTest`, `PageCacheTest`, `ColorSamplerTest`, `OfflineTextParserTest`, `TextTranslationCacheTest`, `LanguageSupportMatrixTest`, `FreeTranslateBatcherTest`, `ThemePaletteTest`, `BubbleStyleTest`) before building both `dist/manga-translate-overlay.apk` and `dist/manga-translate-overlay.aab`.
+Runs all **11 pure-JVM test suites** (`MangaJsonParserTest`, `ScrollDetectorTest`, `PageCacheTest`, `ColorSamplerTest`, `OfflineTextParserTest`, `TextTranslationCacheTest`, `LanguageSupportMatrixTest`, `AllLanguageMatrixTest`, `FreeTranslateBatcherTest`, `ThemePaletteTest`, `BubbleStyleTest`) before building both `dist/manga-translate-overlay.apk` and `dist/manga-translate-overlay.aab`.

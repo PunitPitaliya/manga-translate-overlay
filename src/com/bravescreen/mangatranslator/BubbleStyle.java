@@ -41,7 +41,7 @@ public final class BubbleStyle {
 
     public static final BubbleStyle DEFAULT = new BubbleStyle(
             1.0f, 1.0f, FONT_SANS, STYLE_BOLD, CORNER_AUTO, true,
-            false, false, ALIGN_CENTER, SPACING_NORMAL);
+            false, false, ALIGN_CENTER, SPACING_NORMAL, 0, 0);
 
     public final float boxScale;
     public final float textScale;
@@ -53,6 +53,10 @@ public final class BubbleStyle {
     public final boolean textOutline;
     public final int textAlign;
     public final int lineSpacingMode;
+    /** 0 = Auto (sampled / theme contrast ink); non-zero = opaque 0xFFRRGGBB override. */
+    public final int textColor;
+    /** 0 = Auto (sampled comic bubble fill / theme default); non-zero = opaque 0xFFRRGGBB override. */
+    public final int boxColor;
 
     public BubbleStyle(
             float boxScale,
@@ -63,7 +67,7 @@ public final class BubbleStyle {
             boolean matchOrigSize
     ) {
         this(boxScale, textScale, fontFamily, textStyle, cornerStyle, matchOrigSize,
-                false, false, ALIGN_CENTER, SPACING_NORMAL);
+                false, false, ALIGN_CENTER, SPACING_NORMAL, 0, 0);
     }
 
     public BubbleStyle(
@@ -78,6 +82,24 @@ public final class BubbleStyle {
             int textAlign,
             int lineSpacingMode
     ) {
+        this(boxScale, textScale, fontFamily, textStyle, cornerStyle, matchOrigSize,
+                allCaps, textOutline, textAlign, lineSpacingMode, 0, 0);
+    }
+
+    public BubbleStyle(
+            float boxScale,
+            float textScale,
+            int fontFamily,
+            int textStyle,
+            int cornerStyle,
+            boolean matchOrigSize,
+            boolean allCaps,
+            boolean textOutline,
+            int textAlign,
+            int lineSpacingMode,
+            int textColor,
+            int boxColor
+    ) {
         this.boxScale = clamp(boxScale, MIN_BOX_SCALE, MAX_BOX_SCALE);
         this.textScale = clamp(textScale, MIN_TEXT_SCALE, MAX_TEXT_SCALE);
         this.fontFamily = (fontFamily >= 0 && fontFamily <= FONT_LIGHT) ? fontFamily : FONT_SANS;
@@ -88,6 +110,8 @@ public final class BubbleStyle {
         this.textOutline = textOutline;
         this.textAlign = (textAlign >= 0 && textAlign <= ALIGN_JUSTIFY) ? textAlign : ALIGN_CENTER;
         this.lineSpacingMode = (lineSpacingMode >= 0 && lineSpacingMode <= SPACING_AIRY) ? lineSpacingMode : SPACING_NORMAL;
+        this.textColor = textColor == 0 ? 0 : (0xFF000000 | (textColor & 0x00FFFFFF));
+        this.boxColor = boxColor == 0 ? 0 : (0xFF000000 | (boxColor & 0x00FFFFFF));
     }
 
     public static float clamp(float v, float lo, float hi) {
@@ -204,6 +228,34 @@ public final class BubbleStyle {
         return lum >= 135 ? 0xFF0E1017 : 0xFFFFFFFF;
     }
 
+    /** Formats an ARGB color override as "#RRGGBB", or "Auto" when 0. */
+    public static String formatColorHex(int argb) {
+        if (argb == 0) return "Auto";
+        return String.format(java.util.Locale.ROOT, "#%06X", argb & 0x00FFFFFF);
+    }
+
+    /**
+     * Parses "auto"/empty -> 0, or "#RGB"/"#RRGGBB"/"RRGGBB" -> opaque 0xFFRRGGBB.
+     * Returns null when the input is invalid.
+     */
+    public static Integer parseColorHex(String raw) {
+        if (raw == null) return 0;
+        String s = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (s.isEmpty() || "auto".equals(s)) return 0;
+        if (s.startsWith("#")) s = s.substring(1);
+        if (s.length() == 3) {
+            char r = s.charAt(0), g = s.charAt(1), b = s.charAt(2);
+            s = "" + r + r + g + g + b + b;
+        }
+        if (s.length() != 6) return null;
+        try {
+            int rgb = Integer.parseInt(s, 16);
+            return 0xFF000000 | rgb;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public String summaryLabel() {
         String[] fam = {"Sans", "Serif", "Condensed", "Mono", "Medium", "Casual", "Cursive", "Light"};
         String[] sty = {"Regular", "Bold", "Italic", "Bold Italic"};
@@ -219,6 +271,7 @@ public final class BubbleStyle {
         else if (textAlign == ALIGN_JUSTIFY) sb.append(" • Justify");
         if (lineSpacingMode == SPACING_TIGHT) sb.append(" • Tight");
         else if (lineSpacingMode == SPACING_AIRY) sb.append(" • Airy");
+        if (textColor != 0 || boxColor != 0) sb.append(" • Custom color");
         return sb.toString();
     }
 }

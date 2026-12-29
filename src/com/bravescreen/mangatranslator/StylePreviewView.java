@@ -215,16 +215,23 @@ public final class StylePreviewView extends View {
         RectF box = new RectF(l, t, r, b);
 
         float rad = dp(style.cornerRadiusDp(shape, box.width() / density, box.height() / density));
+        int fillBg;
         int fillInk;
-        if (darkBubbles) {
-            bubblePaint.setColor(0xFF151822);
+        if (style.boxColor != 0) {
+            fillBg = style.boxColor;
+            int lum = ColorSampler.luminance(fillBg);
+            strokePaint.setColor(lum >= 135 ? 0x33181A24 : 0x66FFFFFF);
+            fillInk = style.textColor != 0 ? style.textColor : BubbleStyle.contrastingOutlineColor(fillBg);
+        } else if (darkBubbles) {
+            fillBg = 0xFF151822;
             strokePaint.setColor(0x99FB542B);
-            fillInk = 0xFFF6F7FB;
+            fillInk = style.textColor != 0 ? style.textColor : 0xFFF6F7FB;
         } else {
-            bubblePaint.setColor(0xFFFFFFFF);
+            fillBg = 0xFFFFFFFF;
             strokePaint.setColor(0x33181A24);
-            fillInk = 0xFF111319;
+            fillInk = style.textColor != 0 ? style.textColor : 0xFF111319;
         }
+        bubblePaint.setColor(fillBg);
         textPaint.setColor(fillInk);
         canvas.drawRoundRect(box, rad, rad, bubblePaint);
         canvas.drawRoundRect(box, rad, rad, strokePaint);

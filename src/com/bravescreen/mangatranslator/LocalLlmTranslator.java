@@ -357,25 +357,34 @@ public final class LocalLlmTranslator {
                 List<MangaBlock> out = new ArrayList<>(ocrBlocks.size());
                 int llmHits = 0;
                 int fallbackCount = 0;
+                String targetCode = FreeTranslateBatcher.targetLangCode(targetLang);
                 for (int i = 0; i < ocrBlocks.size(); i++) {
                     MangaBlock b = ocrBlocks.get(i);
+                    String normOrig = OfflineTextParser.normalizeOcrText(b.orig);
                     String translated = parsed[i];
-                    if (translated != null && !translated.trim().isEmpty()) {
+                    String srcCode = (b.lang != null && !b.lang.isEmpty() && !"auto".equals(b.lang))
+                            ? b.lang : "";
+                    boolean sameLang = !srcCode.isEmpty() && srcCode.equalsIgnoreCase(targetCode);
+                    boolean echoedSource = translated != null && !sameLang
+                            && normOrig.length() >= 3 && translated.trim().equalsIgnoreCase(normOrig);
+                    if (translated != null && !translated.trim().isEmpty() && !echoedSource) {
                         llmHits++;
                     } else {
+                        String bestFallback = null;
                         if (fallback != null) {
                             try {
                                 String ml = fallback.translateSingle(b.orig, b.lang, targetLang, false);
-                                if (ml != null && !ml.trim().isEmpty() && !ml.trim().equals(b.orig)) {
-                                    translated = ml;
+                                if (ml != null && !ml.trim().isEmpty() && !ml.trim().equalsIgnoreCase(normOrig)) {
+                                    bestFallback = ml;
                                     fallbackCount++;
-                                } else {
-                                    translated = b.orig;
                                 }
-                            } catch (Exception ignored) {
-                                translated = b.orig;
-                            }
-                        } else {
+                            } catch (Exception ignored) {}
+                        }
+                        if (bestFallback != null) {
+                            translated = bestFallback;
+                        } else if (translated != null && !translated.trim().isEmpty() && sameLang) {
+                            llmHits++;
+                        } else if (translated == null || translated.trim().isEmpty()) {
                             translated = b.orig;
                         }
                     }
@@ -386,8 +395,8 @@ public final class LocalLlmTranslator {
                     String preview = OfflineTextParser.stripThinking(rawReply).replaceAll("\\s+", " ").trim();
                     if (preview.length() > 90) preview = preview.substring(0, 90) + "...";
                     String channelInfo = describeChannels(msg);
-                    throw new IllegalStateException("Offline LLM (" + activeBackendName + ") returned unparseable reply"
-                            + (preview.isEmpty() ? " (empty output" + channelInfo + ")" : ": " + preview));
+                    throw new IllegalStateException("Offline LLM (" + activeBackendName + ") returned untranslated/unparseable reply for "
+                            + targetLang + (preview.isEmpty() ? " (empty output" + channelInfo + ")" : ": " + preview));
                 }
 
                 String label = "Offline " + shortModelName(modelId) + " (" + activeBackendName + ")"

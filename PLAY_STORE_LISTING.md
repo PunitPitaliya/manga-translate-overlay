@@ -1,6 +1,6 @@
-# Google Play Store Publishing Guide — Manga Translate Overlay (`v2.5.2`)
+# Google Play Store Publishing Guide — Manga Translate Overlay (`v2.6.0`)
 
-Ready-to-paste copy and exact policy declarations for submitting `downloads/manga-translate-overlay.aab` (`versionCode 15`, `versionName 2.5.2`, `targetSdk 35`) to Google Play Console.
+Ready-to-paste copy and exact policy declarations for submitting `downloads/manga-translate-overlay.aab` (`versionCode 16`, `versionName 2.6.0`, `targetSdk 35`) to Google Play Console.
 
 ## 1. Store Listing Copy
 
@@ -16,9 +16,9 @@ Ready-to-paste copy and exact policy declarations for submitting `downloads/mang
     1) 100% Offline AI: Bundled ML Kit OCR + optional on-device Hy-MT2 1.8B or Qwen3 models (Apache 2.0, zero internet after download).
     2) Online Free (No Key): On-device OCR sends only extracted text (~1 KB/page) — screenshots never leave your phone.
     3) Vision AI (BYO Key): Connect your own Gemini or OpenAI-compatible HTTPS API key for complex stylized fonts and SFX.
-  • 30 Source × 52 Target Languages: Japanese, Korean, Chinese (Simplified & Traditional), Hindi, Marathi, Spanish, French, German, Arabic, Russian, and more. Live Language Trust indicators clearly show which scripts work offline vs require Vision AI.
+  • 30 Source × 52 Target Languages (Searchable + Select All): Japanese, Korean, Chinese (Simplified & Traditional), Hindi, Marathi, Spanish, French, German, Arabic, Russian, and more. Live Language Trust badges clearly show which scripts work offline vs require Vision AI.
   • Instant Scroll-Back Memory: Remembers the past 60 pages and last 100 offline bubbles strictly in RAM so scrolling back up is instantaneous.
-  • Custom Box & Text Formatting: 8 built-in fonts, live side-by-side preview, box/text scaling, ALL CAPS comic lettering, crisp contrasting outlines, alignment, line spacing, and dark bubbles.
+  • Custom Box & Text Formatting: 8 built-in fonts, live side-by-side preview, box/text scaling, custom text & box colors (swatches or hex), ALL CAPS comic lettering, crisp contrasting outlines, alignment (including Justify), line spacing, and dark bubbles.
   • Light Mode & Dark Mode + Trust & Privacy Center: Transparent per-mode data-flow matrix, one-tap model deletion, and one-tap API key removal.
 
   PRIVACY & TRUST

@@ -14,7 +14,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,6 +29,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -157,12 +160,22 @@ public final class MainActivity extends Activity {
     private TextView tvMlKitPacks;
 
     // Navigation & Settings state
+    private static final int[] TEXT_COLOR_SWATCHES = {
+            0xFF111319, 0xFFFFFFFF, 0xFFFFE066, 0xFFEF4444, 0xFFFB542B,
+            0xFF3B82F6, 0xFF10B981, 0xFFA855F7, 0xFFEC4899
+    };
+    private static final int[] BOX_COLOR_SWATCHES = {
+            0xFFFFFFFF, 0xFFFFF8E7, 0xFF0E1017, 0xFF1E293B, 0xFFFEF08A,
+            0xFFE0F2FE, 0xFFDCFCE7, 0xFFFCE7F3, 0xFFFFEDD5
+    };
+
     private static final int TAB_THEME = 0;
     private static final int TAB_APPEARANCE = 1;
     private static final int TAB_TRUST = 2;
     private boolean showingSettings = false;
     private int settingsTab = TAB_APPEARANCE;
     private boolean bindingSettings = false;
+    private boolean bindingMain = false;
     private Object backCallback;
     private Button btnSettings;
     private Button btnTabTheme;
@@ -185,6 +198,12 @@ public final class MainActivity extends Activity {
     private CheckBox cbMatchOrigSize;
     private CheckBox cbAllCaps;
     private CheckBox cbTextOutline;
+    private int customTextColor = 0;
+    private int customBoxColor = 0;
+    private TextView tvTextColorHex;
+    private TextView tvBoxColorHex;
+    private LinearLayout textSwatchRow;
+    private LinearLayout boxSwatchRow;
 
     // Language transparency strip (Main → Languages)
     private LinearLayout langTrustWrap;
@@ -193,7 +212,8 @@ public final class MainActivity extends Activity {
     private TextView tvLangTrustDetail;
 
     // Shared fields
-    private Spinner spTarget;
+    private String selectedTargetLang = "English";
+    private TextView tvTargetValue;
     private Spinner spQuality;
     private Spinner spSettle;
     private Spinner spSens;
@@ -251,6 +271,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         isVisible = false;
+        if (showingSettings) saveSettingsValues();
+        else saveValues();
         super.onPause();
     }
 
@@ -642,7 +664,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.5.2");
+        verChip.setText("v2.6");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -685,9 +707,9 @@ public final class MainActivity extends Activity {
         btnModeOffline = modeTab(modeRow, "Offline AI", true);
         modeCard.addView(modeRow);
 
-        btnModeVision.setOnClickListener(v -> { selectedMode = AppPrefs.MODE_VISION; updateModeUi(); });
-        btnModeNoKey.setOnClickListener(v -> { selectedMode = AppPrefs.MODE_NOKEY; updateModeUi(); });
-        btnModeOffline.setOnClickListener(v -> { selectedMode = AppPrefs.MODE_OFFLINE; updateModeUi(); refreshOfflineStatus(); });
+        btnModeVision.setOnClickListener(v -> { selectedMode = AppPrefs.MODE_VISION; updateModeUi(); saveValues(); });
+        btnModeNoKey.setOnClickListener(v -> { selectedMode = AppPrefs.MODE_NOKEY; updateModeUi(); saveValues(); });
+        btnModeOffline.setOnClickListener(v -> { selectedMode = AppPrefs.MODE_OFFLINE; updateModeUi(); refreshOfflineStatus(); saveValues(); });
 
         // Card 1A: Vision AI
         LinearLayout aiCard = card(root);
@@ -884,7 +906,7 @@ public final class MainActivity extends Activity {
             updateSelectedLangsSummary();
             saveValues();
         });
-        Button btnAllLangs = makeMiniChip("All (30)");
+        Button btnAllLangs = makeMiniChip("Select All");
         btnAllLangs.setPadding(dp(4), 0, dp(4), 0);
         btnAllLangs.setOnClickListener(v -> {
             for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
@@ -893,21 +915,21 @@ public final class MainActivity extends Activity {
             updateSelectedLangsSummary();
             saveValues();
         });
-        Button btnPickLangs = makeMiniChip("Pick…");
+        Button btnPickLangs = makeMiniChip("Search…");
         btnPickLangs.setPadding(dp(4), 0, dp(4), 0);
         btnPickLangs.setTextColor(ACCENT_VISION);
         btnPickLangs.setOnClickListener(v -> showSourceLangPickerDialog());
 
-        LinearLayout.LayoutParams chipLp0 = new LinearLayout.LayoutParams(0, dp(34), 0.9f);
+        LinearLayout.LayoutParams chipLp0 = new LinearLayout.LayoutParams(0, dp(34), 0.85f);
         chipLp0.rightMargin = dp(5);
-        LinearLayout.LayoutParams chipLp1 = new LinearLayout.LayoutParams(0, dp(34), 1.15f);
+        LinearLayout.LayoutParams chipLp1 = new LinearLayout.LayoutParams(0, dp(34), 1.05f);
         chipLp1.rightMargin = dp(5);
-        LinearLayout.LayoutParams chipLp2 = new LinearLayout.LayoutParams(0, dp(34), 0.9f);
+        LinearLayout.LayoutParams chipLp2 = new LinearLayout.LayoutParams(0, dp(34), 1.0f);
         chipLp2.rightMargin = dp(5);
         presets.addView(btnJpOnly, chipLp0);
         presets.addView(btnEastAsian, chipLp1);
         presets.addView(btnAllLangs, chipLp2);
-        presets.addView(btnPickLangs, new LinearLayout.LayoutParams(0, dp(34), 0.85f));
+        presets.addView(btnPickLangs, new LinearLayout.LayoutParams(0, dp(34), 0.95f));
         langCard.addView(presets, presetRowLp);
 
         LinearLayout summaryRow = new LinearLayout(this);
@@ -938,21 +960,41 @@ public final class MainActivity extends Activity {
         tgtQualRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout tgtCol = new LinearLayout(this);
         tgtCol.setOrientation(LinearLayout.VERTICAL);
-        label(tgtCol, "Translate into");
-        spTarget = styledSpinner(tgtCol, TARGET_LANGS);
+        label(tgtCol, "Translate into (search 52)");
+
+        LinearLayout tgtBox = new LinearLayout(this);
+        tgtBox.setOrientation(LinearLayout.HORIZONTAL);
+        tgtBox.setGravity(Gravity.CENTER_VERTICAL);
+        tgtBox.setBackground(roundBox(pal.inputBg, pal.inputBorder, 12));
+        tgtBox.setPadding(dp(12), 0, dp(10), 0);
+        tgtBox.setOnClickListener(v -> showTargetLangPickerDialog());
+        tvTargetValue = new TextView(this);
+        tvTargetValue.setText(selectedTargetLang);
+        tvTargetValue.setTextColor(pal.textPrimary);
+        tvTargetValue.setTextSize(13.5f);
+        tvTargetValue.setSingleLine(true);
+        tgtBox.addView(tvTargetValue, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tgtChev = new TextView(this);
+        tgtChev.setText("▾");
+        tgtChev.setTextColor(pal.textSecondary);
+        tgtChev.setTextSize(14f);
+        tgtBox.addView(tgtChev);
+        tgtCol.addView(tgtBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
         LinearLayout qualCol = new LinearLayout(this);
         qualCol.setOrientation(LinearLayout.VERTICAL);
         label(qualCol, "Sharpness");
         spQuality = styledSpinner(qualCol, QUALITIES);
-        LinearLayout.LayoutParams tqLeft = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams tqLeft = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f);
         tqLeft.rightMargin = dp(6);
         tgtQualRow.addView(tgtCol, tqLeft);
-        tgtQualRow.addView(qualCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tgtQualRow.addView(qualCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f));
         langCard.addView(tgtQualRow);
 
-        spTarget.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        spQuality.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                refreshLanguageTrustStrip();
+                if (!bindingMain) saveValues();
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
@@ -1206,6 +1248,9 @@ public final class MainActivity extends Activity {
             cbMatchOrigSize.setChecked(true);
             cbAllCaps.setChecked(false);
             cbTextOutline.setChecked(false);
+            customTextColor = 0;
+            customBoxColor = 0;
+            rebuildColorSwatches();
             refreshStylePreview();
             saveSettingsValues();
         });
@@ -1285,6 +1330,15 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         darkLp.topMargin = dp(2);
         styleCard.addView(cbDark, darkLp);
+
+        // Custom Text Color swatch picker
+        tvTextColorHex = new TextView(this);
+        textSwatchRow = addColorPickerSection(styleCard, "Text color", tvTextColorHex, true);
+
+        // Custom Box Color swatch picker
+        tvBoxColorHex = new TextView(this);
+        boxSwatchRow = addColorPickerSection(styleCard, "Box color", tvBoxColorHex, false);
+        rebuildColorSwatches();
 
         SeekBar.OnSeekBarChangeListener previewSeek = new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
@@ -1504,7 +1558,7 @@ public final class MainActivity extends Activity {
                                 + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
                                 + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
                                 + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n\n"
-                                + "Manga Translate Overlay v2.5.2 (targetSdk 35)\n"
+                                + "Manga Translate Overlay v2.6.0 (targetSdk 35)\n"
                                 + "Zero ad or tracking SDKs bundled."));
 
         actionListRow(ctrlCard, "Open Hosted Privacy Policy ↗", "View full document on GitHub in your browser", ACCENT_VISION, () -> {
@@ -1516,7 +1570,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView footer = new TextView(this);
-        footer.setText("Manga Translate Overlay v2.5.2 • HTTPS-only • No backup • Zero tracking");
+        footer.setText("Manga Translate Overlay v2.6.0 • HTTPS-only • No backup • Zero tracking");
         footer.setTextColor(pal.textSecondary);
         footer.setTextSize(11f);
         footer.setGravity(Gravity.CENTER);
@@ -1664,9 +1718,8 @@ public final class MainActivity extends Activity {
             }
         }
         if (enabled.isEmpty()) enabled.add("ja");
-        String tgt = (spTarget != null && spTarget.getSelectedItemPosition() >= 0
-                && spTarget.getSelectedItemPosition() < TARGET_LANGS.length)
-                ? TARGET_LANGS[spTarget.getSelectedItemPosition()]
+        String tgt = (selectedTargetLang != null && !selectedTargetLang.isEmpty())
+                ? selectedTargetLang
                 : prefs.getTargetLang();
 
         LanguageSupportMatrix.TrustReport report =
@@ -2059,24 +2112,327 @@ public final class MainActivity extends Activity {
         refreshLanguageTrustStrip();
     }
 
+    private LinearLayout addColorPickerSection(LinearLayout parent, String titleText, TextView hexOut, boolean isTextColor) {
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lbl = new TextView(this);
+        lbl.setText(titleText);
+        lbl.setTextColor(pal.textSecondary);
+        lbl.setTextSize(12.5f);
+        lbl.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        hexOut.setText("Auto");
+        hexOut.setTextColor(pal.textSecondary);
+        hexOut.setTextSize(11.5f);
+        hexOut.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        hexOut.setPadding(dp(8), dp(3), dp(8), dp(3));
+        hexOut.setBackground(roundBox(pal.inputBg, pal.inputBorder, 8));
+        hexOut.setOnClickListener(v -> showHexColorDialog(isTextColor));
+        hdr.addView(hexOut);
+
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdrLp.topMargin = dp(10);
+        hdrLp.bottomMargin = dp(6);
+        parent.addView(hdr, hdrLp);
+
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(2), dp(2), dp(2));
+        hsv.addView(row, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams hsvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hsvLp.bottomMargin = dp(4);
+        parent.addView(hsv, hsvLp);
+        return row;
+    }
+
+    private void rebuildColorSwatches() {
+        if (textSwatchRow != null && tvTextColorHex != null) {
+            populateSwatchRow(textSwatchRow, TEXT_COLOR_SWATCHES, customTextColor, tvTextColorHex, true);
+        }
+        if (boxSwatchRow != null && tvBoxColorHex != null) {
+            populateSwatchRow(boxSwatchRow, BOX_COLOR_SWATCHES, customBoxColor, tvBoxColorHex, false);
+        }
+    }
+
+    private void populateSwatchRow(LinearLayout row, int[] swatches, int selected, TextView hexOut, boolean isTextColor) {
+        row.removeAllViews();
+        boolean isCustomHex = selected != 0;
+        if (isCustomHex) {
+            hexOut.setText(BubbleStyle.formatColorHex(selected));
+            hexOut.setTextColor(ACCENT_VISION);
+            hexOut.setBackground(roundBox(pal.inputBg, ACCENT_VISION, 8));
+        } else {
+            hexOut.setText("Auto");
+            hexOut.setTextColor(pal.textSecondary);
+            hexOut.setBackground(roundBox(pal.inputBg, pal.inputBorder, 8));
+        }
+
+        Button autoBtn = makeMiniChip("Auto");
+        autoBtn.setBackground(roundBox(selected == 0 ? pal.inputBg : pal.buttonMutedBg,
+                selected == 0 ? ACCENT_VISION : pal.cardBorder, 10));
+        autoBtn.setTextColor(selected == 0 ? ACCENT_VISION : pal.buttonMutedText);
+        LinearLayout.LayoutParams autoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+        autoLp.rightMargin = dp(8);
+        autoBtn.setOnClickListener(v -> {
+            if (isTextColor) customTextColor = 0;
+            else customBoxColor = 0;
+            rebuildColorSwatches();
+            refreshStylePreview();
+            saveSettingsValues();
+        });
+        row.addView(autoBtn, autoLp);
+
+        for (int colorVal : swatches) {
+            boolean active = selected != 0 && ((selected & 0x00FFFFFF) == (colorVal & 0x00FFFFFF));
+            View dot = new View(this);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setShape(GradientDrawable.OVAL);
+            gd.setColor(colorVal);
+            gd.setStroke(active ? dp(3) : Math.max(1, dp(1)), active ? ACCENT_VISION : pal.cardBorder);
+            dot.setBackground(gd);
+            dot.setContentDescription((isTextColor ? "Text color " : "Box color ")
+                    + BubbleStyle.formatColorHex(colorVal));
+            dot.setOnClickListener(v -> {
+                if (isTextColor) customTextColor = colorVal;
+                else customBoxColor = colorVal;
+                rebuildColorSwatches();
+                refreshStylePreview();
+                saveSettingsValues();
+            });
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            dotLp.rightMargin = dp(8);
+            row.addView(dot, dotLp);
+        }
+
+        Button hexBtn = makeMiniChip("Hex…");
+        hexBtn.setTextColor(ACCENT_VISION);
+        hexBtn.setOnClickListener(v -> showHexColorDialog(isTextColor));
+        row.addView(hexBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+    }
+
+    private void showHexColorDialog(boolean isTextColor) {
+        int current = isTextColor ? customTextColor : customBoxColor;
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(20), dp(12), dp(20), dp(4));
+
+        TextView note = new TextView(this);
+        note.setText("Enter a 3- or 6-digit hex color (for example #FFE066 or #111319). Leave blank to use Auto contrast.");
+        note.setTextColor(pal.textSecondary);
+        note.setTextSize(12.5f);
+        justify(note);
+        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nLp.bottomMargin = dp(10);
+        wrap.addView(note, nLp);
+
+        EditText etHex = new EditText(this);
+        etHex.setText(current == 0 ? "" : BubbleStyle.formatColorHex(current));
+        etHex.setHint("#RRGGBB");
+        etHex.setHintTextColor(pal.textSecondary);
+        etHex.setTextColor(pal.textPrimary);
+        etHex.setSingleLine(true);
+        etHex.setTypeface(Typeface.MONOSPACE);
+        etHex.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        etHex.setBackground(roundBox(pal.inputBg, pal.inputBorder, 10));
+        etHex.setPadding(dp(12), dp(10), dp(12), dp(10));
+        wrap.addView(etHex, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog dialog = new AlertDialog.Builder(this, pal.isNight
+                ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle(isTextColor ? "Custom Text Color" : "Custom Box Color")
+                .setView(wrap)
+                .setNeutralButton("Auto", (d, w) -> {
+                    if (isTextColor) customTextColor = 0;
+                    else customBoxColor = 0;
+                    rebuildColorSwatches();
+                    refreshStylePreview();
+                    saveSettingsValues();
+                })
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Apply", null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String raw = etHex.getText().toString().trim();
+            Integer parsed = BubbleStyle.parseColorHex(raw);
+            if (parsed == null) {
+                etHex.setError("Use #RGB, #RRGGBB, or blank for Auto");
+                return;
+            }
+            if (isTextColor) customTextColor = parsed;
+            else customBoxColor = parsed;
+            rebuildColorSwatches();
+            refreshStylePreview();
+            saveSettingsValues();
+            dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
     private void showSourceLangPickerDialog() {
         AppPrefs.SourceLang[] all = AppPrefs.SOURCE_LANGS;
-        String[] names = new String[all.length];
-        boolean[] checked = new boolean[all.length];
-        for (int i = 0; i < all.length; i++) {
-            names[i] = all[i].label;
-            checked[i] = Boolean.TRUE.equals(selectedSourceLangs.get(all[i].code));
+        Map<String, Boolean> tempChecked = new LinkedHashMap<>();
+        for (AppPrefs.SourceLang sl : all) {
+            tempChecked.put(sl.code, Boolean.TRUE.equals(selectedSourceLangs.get(sl.code)));
         }
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(4));
+
+        EditText etSearch = new EditText(this);
+        etSearch.setHint("Search 30 source languages (e.g. Hindi, ja)…");
+        etSearch.setHintTextColor(pal.textSecondary);
+        etSearch.setTextColor(pal.textPrimary);
+        etSearch.setTextSize(13.5f);
+        etSearch.setSingleLine(true);
+        etSearch.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        etSearch.setBackground(roundBox(pal.inputBg, pal.inputBorder, 10));
+        etSearch.setPadding(dp(12), dp(9), dp(12), dp(9));
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.bottomMargin = dp(8);
+        root.addView(etSearch, sLp);
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button btnSelectAll = makeMiniChip("Select All (" + all.length + ")");
+        btnSelectAll.setTextColor(ACCENT_VISION);
+        LinearLayout.LayoutParams saLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+        saLp.rightMargin = dp(6);
+        actionRow.addView(btnSelectAll, saLp);
+
+        Button btnResetJp = makeMiniChip("Reset → JP");
+        LinearLayout.LayoutParams rjLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+        rjLp.rightMargin = dp(6);
+        actionRow.addView(btnResetJp, rjLp);
+
+        TextView tvCount = new TextView(this);
+        tvCount.setTextColor(pal.textSecondary);
+        tvCount.setTextSize(11.5f);
+        tvCount.setGravity(Gravity.END);
+        actionRow.addView(tvCount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arLp.bottomMargin = dp(8);
+        root.addView(actionRow, arLp);
+
+        ScrollView scroll = new ScrollView(this);
+        int maxListH = Math.max(dp(220), Math.round(getResources().getDisplayMetrics().heightPixels * 0.42f));
+        LinearLayout listWrap = new LinearLayout(this);
+        listWrap.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listWrap, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxListH));
+
+        final List<AppPrefs.SourceLang> shown = new ArrayList<>();
+        final Runnable[] renderRef = new Runnable[1];
+        renderRef[0] = () -> {
+            String q = etSearch.getText().toString().trim().toLowerCase(Locale.US);
+            shown.clear();
+            listWrap.removeAllViews();
+            int totalChecked = 0;
+            for (AppPrefs.SourceLang sl : all) {
+                if (Boolean.TRUE.equals(tempChecked.get(sl.code))) totalChecked++;
+                if (q.isEmpty()
+                        || sl.label.toLowerCase(Locale.US).contains(q)
+                        || sl.code.toLowerCase(Locale.US).contains(q)
+                        || LanguageSupportMatrix.shortName(sl.code).toLowerCase(Locale.US).contains(q)) {
+                    shown.add(sl);
+                }
+            }
+            btnSelectAll.setText(q.isEmpty()
+                    ? "Select All (" + all.length + ")"
+                    : "Select Shown (" + shown.size() + ")");
+            tvCount.setText(totalChecked + "/" + all.length);
+
+            if (shown.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText("No source languages match \"" + etSearch.getText().toString().trim() + "\".");
+                empty.setTextColor(pal.textSecondary);
+                empty.setTextSize(12.5f);
+                empty.setPadding(dp(8), dp(16), dp(8), dp(16));
+                listWrap.addView(empty);
+                return;
+            }
+            for (AppPrefs.SourceLang sl : shown) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(2), dp(2), dp(6), dp(2));
+
+                CheckBox cb = makeCheck(sl.label + "  (" + sl.code.toUpperCase(Locale.US) + ")");
+                cb.setChecked(Boolean.TRUE.equals(tempChecked.get(sl.code)));
+                cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    tempChecked.put(sl.code, isChecked);
+                    int cnt = 0;
+                    for (AppPrefs.SourceLang item : all) {
+                        if (Boolean.TRUE.equals(tempChecked.get(item.code))) cnt++;
+                    }
+                    tvCount.setText(cnt + "/" + all.length);
+                });
+                row.addView(cb, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                boolean offlineOk = LanguageSupportMatrix.isOfflineOcrSupported(sl.code);
+                TextView badge = new TextView(this);
+                badge.setText(offlineOk ? "OFFLINE" : "VISION");
+                badge.setTextColor(Color.WHITE);
+                badge.setTextSize(9.5f);
+                badge.setTypeface(Typeface.DEFAULT_BOLD);
+                badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+                badge.setBackground(roundBox(offlineOk ? ACCENT_OFFLINE : ACCENT_VISION, 0, 6));
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bLp.leftMargin = dp(6);
+                row.addView(badge, bLp);
+                listWrap.addView(row);
+            }
+        };
+
+        btnSelectAll.setOnClickListener(v -> {
+            for (AppPrefs.SourceLang sl : shown) tempChecked.put(sl.code, true);
+            renderRef[0].run();
+        });
+        btnResetJp.setOnClickListener(v -> {
+            for (AppPrefs.SourceLang sl : all) tempChecked.put(sl.code, "ja".equals(sl.code));
+            renderRef[0].run();
+        });
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { renderRef[0].run(); }
+        });
+        renderRef[0].run();
+
         new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
                 : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                .setTitle("Select Source Languages (30)")
-                .setMultiChoiceItems(names, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setTitle("Source Languages (30)")
+                .setView(root)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Apply", (dialog, which) -> {
                     boolean any = false;
-                    for (int i = 0; i < all.length; i++) {
-                        selectedSourceLangs.put(all[i].code, checked[i]);
-                        if (checked[i]) any = true;
+                    for (AppPrefs.SourceLang sl : all) {
+                        boolean chk = Boolean.TRUE.equals(tempChecked.get(sl.code));
+                        selectedSourceLangs.put(sl.code, chk);
+                        if (chk) any = true;
                     }
                     if (!any) {
                         selectedSourceLangs.put("ja", true);
@@ -2086,6 +2442,116 @@ public final class MainActivity extends Activity {
                     saveValues();
                 })
                 .show();
+    }
+
+    private void showTargetLangPickerDialog() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(4));
+
+        EditText etSearch = new EditText(this);
+        etSearch.setHint("Search 52 target languages (e.g. Hindi, English)…");
+        etSearch.setHintTextColor(pal.textSecondary);
+        etSearch.setTextColor(pal.textPrimary);
+        etSearch.setTextSize(13.5f);
+        etSearch.setSingleLine(true);
+        etSearch.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        etSearch.setBackground(roundBox(pal.inputBg, pal.inputBorder, 10));
+        etSearch.setPadding(dp(12), dp(9), dp(12), dp(9));
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.bottomMargin = dp(6);
+        root.addView(etSearch, sLp);
+
+        TextView hint = new TextView(this);
+        hint.setText("Tap a language to save it immediately. Badges show whether on-device ML Kit Translation is built in.");
+        hint.setTextColor(pal.textSecondary);
+        hint.setTextSize(11.5f);
+        justify(hint);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hLp.bottomMargin = dp(8);
+        root.addView(hint, hLp);
+
+        ScrollView scroll = new ScrollView(this);
+        int maxListH = Math.max(dp(240), Math.round(getResources().getDisplayMetrics().heightPixels * 0.46f));
+        LinearLayout listWrap = new LinearLayout(this);
+        listWrap.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listWrap, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxListH));
+
+        AlertDialog dialog = new AlertDialog.Builder(this, pal.isNight
+                ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle("Translate Into (52)")
+                .setView(root)
+                .setNegativeButton("Close", null)
+                .create();
+
+        final Runnable render[] = new Runnable[1];
+        render[0] = () -> {
+            String q = etSearch.getText().toString().trim().toLowerCase(Locale.US);
+            listWrap.removeAllViews();
+            int matches = 0;
+            for (String lang : TARGET_LANGS) {
+                if (!q.isEmpty() && !lang.toLowerCase(Locale.US).contains(q)) continue;
+                matches++;
+                boolean active = lang.equalsIgnoreCase(selectedTargetLang);
+                boolean mlKitOk = LanguageSupportMatrix.isMlKitTranslateSupported(lang);
+
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(11), dp(10), dp(11));
+                row.setBackground(roundBox(active ? pal.inputBg : Color.TRANSPARENT,
+                        active ? ACCENT_VISION : 0, 10));
+                row.setOnClickListener(v -> {
+                    selectedTargetLang = lang;
+                    if (tvTargetValue != null) tvTargetValue.setText(lang);
+                    refreshLanguageTrustStrip();
+                    saveValues();
+                    dialog.dismiss();
+                });
+
+                TextView name = new TextView(this);
+                name.setText(active ? lang + "  ✓" : lang);
+                name.setTextColor(active ? ACCENT_VISION : pal.textPrimary);
+                name.setTextSize(13.5f);
+                if (active) name.setTypeface(Typeface.DEFAULT_BOLD);
+                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView badge = new TextView(this);
+                badge.setText(mlKitOk ? "ML Kit ✓" : "LLM/Cloud");
+                badge.setTextColor(Color.WHITE);
+                badge.setTextSize(9.5f);
+                badge.setTypeface(Typeface.DEFAULT_BOLD);
+                badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+                badge.setBackground(roundBox(mlKitOk ? ACCENT_OFFLINE : 0xFFD97706, 0, 6));
+                row.addView(badge);
+
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(2);
+                listWrap.addView(row, rLp);
+            }
+            if (matches == 0) {
+                TextView empty = new TextView(this);
+                empty.setText("No target languages match \"" + etSearch.getText().toString().trim() + "\".");
+                empty.setTextColor(pal.textSecondary);
+                empty.setTextSize(12.5f);
+                empty.setPadding(dp(8), dp(16), dp(8), dp(16));
+                listWrap.addView(empty);
+            }
+        };
+
+        etSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { render[0].run(); }
+        });
+        render[0].run();
+        dialog.show();
     }
 
     private BubbleStyle currentBubbleStyle() {
@@ -2100,7 +2566,7 @@ public final class MainActivity extends Activity {
         int align = spTextAlign != null ? Math.max(0, spTextAlign.getSelectedItemPosition()) : BubbleStyle.ALIGN_CENTER;
         int spacing = spLineSpacing != null ? Math.max(0, spLineSpacing.getSelectedItemPosition()) : BubbleStyle.SPACING_NORMAL;
         return new BubbleStyle(boxPct / 100f, textPct / 100f, fam, sty, corner, matchOrig,
-                allCaps, outline, align, spacing);
+                allCaps, outline, align, spacing, customTextColor, customBoxColor);
     }
 
     private void refreshStylePreview() {
@@ -2117,6 +2583,8 @@ public final class MainActivity extends Activity {
         try {
             updateThemeTabsUi();
             BubbleStyle st = prefs.getBubbleStyle();
+            customTextColor = st.textColor;
+            customBoxColor = st.boxColor;
             if (sbBoxSize != null) sbBoxSize.setProgress(Math.max(0, Math.min(60, Math.round(st.boxScale * 100f) - 75)));
             if (sbTextSize != null) sbTextSize.setProgress(Math.max(0, Math.min(75, Math.round(st.textScale * 100f) - 70)));
             if (spFontFamily != null) spFontFamily.setSelection(st.fontFamily);
@@ -2128,6 +2596,7 @@ public final class MainActivity extends Activity {
             if (cbTextOutline != null) cbTextOutline.setChecked(st.textOutline);
             if (cbMatchOrigSize != null) cbMatchOrigSize.setChecked(st.matchOrigSize);
             if (cbDark != null) cbDark.setChecked(prefs.isDarkBubbles());
+            rebuildColorSwatches();
             refreshStylePreview();
         } finally {
             bindingSettings = false;
@@ -2144,56 +2613,64 @@ public final class MainActivity extends Activity {
 
     private void loadValues() {
         if (spProvider == null) return;
-        selectedMode = prefs.getEngineMode();
+        bindingMain = true;
+        try {
+            selectedMode = prefs.getEngineMode();
 
-        boolean openai = "openai".equals(prefs.getProvider());
-        spProvider.setSelection(openai ? 1 : 0);
-        baseUrlWrap.setVisibility(openai ? View.VISIBLE : View.GONE);
-        etApiKey.setText(prefs.getApiKey());
-        etModel.setText(prefs.getModel());
-        etBaseUrl.setText(prefs.getBaseUrl());
+            boolean openai = "openai".equals(prefs.getProvider());
+            spProvider.setSelection(openai ? 1 : 0);
+            baseUrlWrap.setVisibility(openai ? View.VISIBLE : View.GONE);
+            etApiKey.setText(prefs.getApiKey());
+            etModel.setText(prefs.getModel());
+            etBaseUrl.setText(prefs.getBaseUrl());
 
-        String offModel = prefs.getOfflineModel();
-        int omIdx = 0;
-        for (int i = 0; i < OFFLINE_MODEL_IDS.length; i++) {
-            if (OFFLINE_MODEL_IDS[i].equals(offModel)) omIdx = i;
-        }
-        spOfflineModel.setSelection(omIdx);
-        spOfflineBackend.setSelection(AppPrefs.BACKEND_CPU.equals(prefs.getOfflineBackend()) ? 1 : 0);
-        if (cbInstantPreview != null) cbInstantPreview.setChecked(prefs.isInstantPreviewEnabled());
-
-        selectedSourceLangs.clear();
-        selectedSourceLangs.putAll(prefs.getSourceLangStates());
-        updateSelectedLangsSummary();
-        cbAutoScroll.setChecked(prefs.isAutoScrollEnabled());
-
-        String tgt = prefs.getTargetLang();
-        for (int i = 0; i < TARGET_LANGS.length; i++) {
-            if (TARGET_LANGS[i].equalsIgnoreCase(tgt)) {
-                spTarget.setSelection(i);
-                break;
+            String offModel = prefs.getOfflineModel();
+            int omIdx = 0;
+            for (int i = 0; i < OFFLINE_MODEL_IDS.length; i++) {
+                if (OFFLINE_MODEL_IDS[i].equals(offModel)) omIdx = i;
             }
-        }
-        int dim = prefs.getMaxDim();
-        int qi = 1;
-        for (int i = 0; i < QUALITY_VALS.length; i++) {
-            if (QUALITY_VALS[i] == dim) qi = i;
-        }
-        spQuality.setSelection(qi);
+            spOfflineModel.setSelection(omIdx);
+            spOfflineBackend.setSelection(AppPrefs.BACKEND_CPU.equals(prefs.getOfflineBackend()) ? 1 : 0);
+            if (cbInstantPreview != null) cbInstantPreview.setChecked(prefs.isInstantPreviewEnabled());
 
-        int settle = (int) prefs.getSettleDelayMs();
-        int sti = 2; // Balanced (0.9s)
-        for (int i = 0; i < SETTLE_VALS.length; i++) {
-            if (SETTLE_VALS[i] == settle) sti = i;
-        }
-        spSettle.setSelection(sti);
+            String tgt = prefs.getTargetLang();
+            selectedTargetLang = TARGET_LANGS[0];
+            for (String candidate : TARGET_LANGS) {
+                if (candidate.equalsIgnoreCase(tgt)) {
+                    selectedTargetLang = candidate;
+                    break;
+                }
+            }
+            if (tvTargetValue != null) tvTargetValue.setText(selectedTargetLang);
 
-        int sens = (int) Math.round(prefs.getScrollSensitivity());
-        int sni = 1;
-        for (int i = 0; i < SENS_VALS.length; i++) {
-            if (SENS_VALS[i] == sens) sni = i;
+            selectedSourceLangs.clear();
+            selectedSourceLangs.putAll(prefs.getSourceLangStates());
+            updateSelectedLangsSummary();
+            cbAutoScroll.setChecked(prefs.isAutoScrollEnabled());
+
+            int dim = prefs.getMaxDim();
+            int qi = 1;
+            for (int i = 0; i < QUALITY_VALS.length; i++) {
+                if (QUALITY_VALS[i] == dim) qi = i;
+            }
+            spQuality.setSelection(qi);
+
+            int settle = (int) prefs.getSettleDelayMs();
+            int sti = 2; // Balanced (0.9s)
+            for (int i = 0; i < SETTLE_VALS.length; i++) {
+                if (SETTLE_VALS[i] == settle) sti = i;
+            }
+            spSettle.setSelection(sti);
+
+            int sens = (int) Math.round(prefs.getScrollSensitivity());
+            int sni = 1;
+            for (int i = 0; i < SENS_VALS.length; i++) {
+                if (SENS_VALS[i] == sens) sni = i;
+            }
+            spSens.setSelection(sni);
+        } finally {
+            bindingMain = false;
         }
-        spSens.setSelection(sni);
     }
 
     private void saveValues() {
@@ -2205,7 +2682,8 @@ public final class MainActivity extends Activity {
         String key = etApiKey.getText().toString().trim();
         String model = etModel.getText().toString().trim();
         String base = etBaseUrl.getText().toString().trim();
-        String tgt = TARGET_LANGS[Math.max(0, spTarget.getSelectedItemPosition())];
+        String tgt = (selectedTargetLang != null && !selectedTargetLang.isEmpty())
+                ? selectedTargetLang : TARGET_LANGS[0];
         int dim = QUALITY_VALS[Math.max(0, spQuality.getSelectedItemPosition())];
         int settle = SETTLE_VALS[Math.max(0, spSettle.getSelectedItemPosition())];
         int sens = SENS_VALS[Math.max(0, spSens.getSelectedItemPosition())];

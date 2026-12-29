@@ -37,12 +37,13 @@ public final class MangaJsonParser {
         String joined = String.join(", ", langs);
         String tgt = (targetLang == null || targetLang.trim().isEmpty()) ? "English" : targetLang.trim();
 
+        String scriptHint = OfflineTextParser.targetScriptHint(tgt);
         return "You are a professional manga, manhwa, manhua, and comic localizer and OCR translator.\n"
                 + "First understand the ENTIRE page context (who is speaking, mood, action, and relationship between characters) before translating individual bubbles.\n"
                 + "Find ALL readable speech bubbles, narration boxes, signs, and important dialogue on this screenshot written in: " + joined + ".\n"
                 + "Ignore text already written in " + tgt + ", and ignore browser address bar, status bar, and navigation buttons.\n"
                 + "Natural translation rules (CRITICAL):\n"
-                + "- Translate into natural, fluent, everyday spoken " + tgt + " — NEVER stiff, robotic, or word-for-word literal translation.\n"
+                + "- Translate into natural, fluent, everyday spoken " + tgt + scriptHint + " — NEVER stiff, robotic, or word-for-word literal translation, and NEVER leave the \"text\" field untranslated in the source language.\n"
                 + "- Match each character's voice and emotion (casual, rude, shy, dramatic, formal, comedic) using natural contractions, phrasing, and punctuation (..., !?, —).\n"
                 + "- Infer omitted subjects and pronouns (I, you, we, he, she, they) from page context instead of producing awkward fragments.\n"
                 + "- Adapt idioms, slang, jokes, and cultural expressions by meaning so sentences read smoothly like a published comic.\n"

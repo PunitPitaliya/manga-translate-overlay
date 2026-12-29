@@ -36,19 +36,36 @@ public final class FreeTextTranslator {
         String[] unpacked = FreeTranslateBatcher.unpackBatch(rawBatch, ocrBlocks.size());
 
         List<MangaBlock> out = new ArrayList<>(ocrBlocks.size());
+        int retried = 0;
+        int succeeded = 0;
+        Throwable lastErr = null;
         for (int i = 0; i < ocrBlocks.size(); i++) {
             MangaBlock b = ocrBlocks.get(i);
+            String normOrig = OfflineTextParser.normalizeOcrText(b.orig);
             String translated = unpacked[i];
-            if (translated == null || translated.trim().isEmpty()) {
-                // Retry just the missed bubble individually to guarantee exact alignment.
+            boolean needsRetry = (translated == null || translated.trim().isEmpty())
+                    || (!"en".equalsIgnoreCase(tl) && normOrig.length() >= 3 && translated.trim().equalsIgnoreCase(normOrig));
+            if (needsRetry) {
+                retried++;
                 try {
                     String sl = (b.lang != null && !b.lang.isEmpty() && !"auto".equals(b.lang)) ? b.lang : "auto";
-                    translated = postTranslate(OfflineTextParser.normalizeOcrText(b.orig), sl, tl);
-                } catch (Exception ignored) {
-                    translated = b.orig;
+                    String single = postTranslate(normOrig, sl, tl);
+                    if (single != null && !single.trim().isEmpty()) {
+                        translated = single;
+                        succeeded++;
+                    }
+                } catch (Throwable t) {
+                    lastErr = t;
                 }
+            } else {
+                succeeded++;
             }
-            out.add(new MangaBlock(b.yMin, b.xMin, b.yMax, b.xMax, b.orig, translated.trim(), b.lang, b.shape, b.bgColor, b.textColor));
+            String finalVal = (translated == null || translated.trim().isEmpty()) ? b.orig : translated.trim();
+            out.add(new MangaBlock(b.yMin, b.xMin, b.yMax, b.xMax, b.orig, finalVal, b.lang, b.shape, b.bgColor, b.textColor));
+        }
+        if (retried > 0 && succeeded == 0 && lastErr != null) {
+            throw new IllegalStateException("Online Free translation failed: "
+                    + (lastErr.getMessage() != null ? lastErr.getMessage() : lastErr.getClass().getSimpleName()));
         }
         return out;
     }

@@ -358,19 +358,26 @@ public final class BubbleOverlayView extends View {
             boolean hasSampled = !darkBubbles && mb.bgColor != 0;
 
             // 100% opaque fill prevents faint raw CJK/Hangul strokes from bleeding through underneath.
-            if (hasSampled) {
+            if (style.boxColor != 0) {
+                bgPaint.setColor(style.boxColor);
+                int lum = ColorSampler.luminance(style.boxColor);
+                strokePaint.setColor(lum >= 135 ? 0x30181A24 : 0x55FFFFFF);
+                textPaint.setColor(style.textColor != 0
+                        ? style.textColor
+                        : BubbleStyle.contrastingOutlineColor(style.boxColor));
+            } else if (hasSampled) {
                 bgPaint.setColor(mb.bgColor);
-                textPaint.setColor(mb.textColor);
+                textPaint.setColor(style.textColor != 0 ? style.textColor : mb.textColor);
                 int lum = ColorSampler.luminance(mb.bgColor);
                 strokePaint.setColor(lum >= 135 ? 0x18000000 : 0x22FFFFFF);
             } else if (darkBubbles) {
                 bgPaint.setColor(0xFF151822);
                 strokePaint.setColor(0x88FB542B);
-                textPaint.setColor(0xFFF6F7FB);
+                textPaint.setColor(style.textColor != 0 ? style.textColor : 0xFFF6F7FB);
             } else {
                 bgPaint.setColor(0xFFFFFFFF);
                 strokePaint.setColor(0x22181A24);
-                textPaint.setColor(0xFF111319);
+                textPaint.setColor(style.textColor != 0 ? style.textColor : 0xFF111319);
             }
 
             // Expand vertically just enough if minimum-font text needs slightly taller clearance.
@@ -382,8 +389,8 @@ public final class BubbleOverlayView extends View {
             float rad = dp(style.cornerRadiusDp(mb.shape, box.width() / density, box.height() / density));
 
             canvas.drawRoundRect(box, rad, rad, bgPaint);
-            // Only draw a subtle hairline border for unmatched/dark/sfx boxes so matched bubbles blend seamlessly.
-            if (!hasSampled || "sfx".equals(mb.shape)) {
+            // Draw hairline border for custom/unmatched/dark/sfx boxes so they stand out cleanly.
+            if (style.boxColor != 0 || !hasSampled || "sfx".equals(mb.shape)) {
                 canvas.drawRoundRect(box, rad, rad, strokePaint);
             }
 

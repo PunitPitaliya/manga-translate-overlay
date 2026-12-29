@@ -212,6 +212,8 @@ public final class AppPrefs {
     public static final String KEY_TEXT_OUTLINE = "text_outline";
     public static final String KEY_TEXT_ALIGN = "text_align";
     public static final String KEY_LINE_SPACING = "line_spacing";
+    public static final String KEY_TEXT_COLOR = "bubble_text_color";
+    public static final String KEY_BOX_COLOR = "bubble_box_color";
 
     public boolean isDarkBubbles() { return prefs.getBoolean(KEY_DARK_BUBBLES, false); }
     public boolean isNightMode() { return prefs.getBoolean(KEY_NIGHT_MODE, true); }
@@ -228,7 +230,9 @@ public final class AppPrefs {
                 prefs.getBoolean(KEY_ALL_CAPS, false),
                 prefs.getBoolean(KEY_TEXT_OUTLINE, false),
                 prefs.getInt(KEY_TEXT_ALIGN, BubbleStyle.ALIGN_CENTER),
-                prefs.getInt(KEY_LINE_SPACING, BubbleStyle.SPACING_NORMAL)
+                prefs.getInt(KEY_LINE_SPACING, BubbleStyle.SPACING_NORMAL),
+                prefs.getInt(KEY_TEXT_COLOR, 0),
+                prefs.getInt(KEY_BOX_COLOR, 0)
         );
     }
     public long getSettleDelayMs() {
@@ -357,6 +361,8 @@ public final class AppPrefs {
                 .putBoolean(KEY_TEXT_OUTLINE, s.textOutline)
                 .putInt(KEY_TEXT_ALIGN, s.textAlign)
                 .putInt(KEY_LINE_SPACING, s.lineSpacingMode)
+                .putInt(KEY_TEXT_COLOR, s.textColor)
+                .putInt(KEY_BOX_COLOR, s.boxColor)
                 .apply();
     }
 
