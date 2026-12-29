@@ -163,7 +163,7 @@ public final class MainActivity extends Activity {
     private boolean showingSettings = false;
     private int settingsTab = TAB_APPEARANCE;
     private boolean bindingSettings = false;
-    private android.window.OnBackInvokedCallback backCallback;
+    private Object backCallback;
     private Button btnSettings;
     private Button btnTabTheme;
     private Button btnTabStyle;
@@ -254,14 +254,29 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    /** Lazy API 33+ wrapper prevents OnBackInvokedCallback verification errors on Android 8-12. */
+    private static final class BackInvokedHelper {
+        static Object register(Activity act, Runnable action) {
+            android.window.OnBackInvokedCallback cb = action::run;
+            act.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            return cb;
+        }
+
+        static void unregister(Activity act, Object cb) {
+            if (cb instanceof android.window.OnBackInvokedCallback) {
+                act.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                        (android.window.OnBackInvokedCallback) cb);
+            }
+        }
+    }
+
     private void syncBackCallback() {
         if (Build.VERSION.SDK_INT >= 33) {
             if (showingSettings && backCallback == null) {
-                backCallback = this::closeSettings;
-                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+                backCallback = BackInvokedHelper.register(this, this::closeSettings);
             } else if (!showingSettings && backCallback != null) {
-                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+                BackInvokedHelper.unregister(this, backCallback);
                 backCallback = null;
             }
         }
@@ -280,7 +295,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
-            try { getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback); } catch (Exception ignored) {}
+            try { BackInvokedHelper.unregister(this, backCallback); } catch (Exception ignored) {}
             backCallback = null;
         }
         downloadCancel.set(true);
@@ -627,7 +642,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.5");
+        verChip.setText("v2.5.1");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1480,7 +1495,7 @@ public final class MainActivity extends Activity {
                                 + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
                                 + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
                                 + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n\n"
-                                + "Manga Translate Overlay v2.5.0 (targetSdk 35)\n"
+                                + "Manga Translate Overlay v2.5.1 (targetSdk 35)\n"
                                 + "Zero ad or tracking SDKs bundled."));
 
         actionListRow(ctrlCard, "Open Hosted Privacy Policy ↗", "View full document on GitHub in your browser", ACCENT_VISION, () -> {
@@ -1492,7 +1507,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView footer = new TextView(this);
-        footer.setText("Manga Translate Overlay v2.5.0 • HTTPS-only • No backup • Zero tracking");
+        footer.setText("Manga Translate Overlay v2.5.1 • HTTPS-only • No backup • Zero tracking");
         footer.setTextColor(pal.textSecondary);
         footer.setTextSize(11f);
         footer.setGravity(Gravity.CENTER);

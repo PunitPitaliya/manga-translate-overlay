@@ -1,6 +1,6 @@
-# Google Play Store Publishing Guide — Manga Translate Overlay (`v2.5.0`)
+# Google Play Store Publishing Guide — Manga Translate Overlay (`v2.5.1`)
 
-Ready-to-paste copy and exact policy declarations for submitting `downloads/manga-translate-overlay.aab` (`versionCode 13`, `versionName 2.5.0`, `targetSdk 35`) to Google Play Console.
+Ready-to-paste copy and exact policy declarations for submitting `downloads/manga-translate-overlay.aab` (`versionCode 14`, `versionName 2.5.1`, `targetSdk 35`) to Google Play Console.
 
 ## 1. Store Listing Copy
 
@@ -56,10 +56,10 @@ Ready-to-paste copy and exact policy declarations for submitting `downloads/mang
 
 ## 6. Pre-Publish Checklist
 - [x] `targetSdk 35`, `minSdk 26`, `arm64-v8a`
-- [x] Signed release `.aab` with R8 minification & `shrinkResources` + split ABIs/densities/languages
+- [x] Signed release `.aab` with split ABIs/densities/languages & `resConfigs 'en'` (`minifyEnabled` off in `v2.5.1` to keep ML Kit `ComponentRegistrar` & LiteRT-LM Kotlin metadata safe until device-tested with updated `proguard-rules.pro`)
 - [x] Adaptive & monochrome launcher icon (`res/mipmap-anydpi-v26/`)
 - [x] `data_extraction_rules.xml`, `backup_rules.xml`, `network_security_config.xml`
-- [x] `android:enableOnBackInvokedCallback="true"` (Predictive Back)
+- [x] `android:enableOnBackInvokedCallback="true"` (Predictive Back, lazy API 33+ wrapper)
 - [x] Prominent `MediaProjection` disclosure dialog before system prompt
 - [x] Gemini API key moved to `x-goog-api-key` HTTP header (never in URL)
 - [ ] **You must provide in Play Console:** 512×512 PNG store icon, 1024×500 feature graphic, 2–8 phone screenshots, and the 15–30s MediaProjection demo video. *(Enroll in Google Play App Signing using your upload key.)*

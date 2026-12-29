@@ -10,8 +10,8 @@ android {
         applicationId 'com.bravescreen.mangatranslator'
         minSdk 26
         targetSdk 35
-        versionCode 13
-        versionName '2.5.0'
+        versionCode 14
+        versionName '2.5.1'
         resourceConfigurations += ['en']
 
         ndk {
@@ -50,9 +50,10 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Disabled until AGP/R8 Kotlin-metadata compatibility is verified on a physical device;
+            // v2.5.0 R8 stripped ComponentRegistrar / androidx.startup methods needed by MlKitInitProvider.
+            minifyEnabled false
+            shrinkResources false
             if (file('local-signing.jks').exists()) {
                 signingConfig signingConfigs.release
             }

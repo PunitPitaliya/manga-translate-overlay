@@ -11,8 +11,15 @@
 -keep class kotlin.jvm.internal.** { *; }
 -keep class kotlin.Metadata { *; }
 
-# Google ML Kit Vision OCR & On-Device Translation
+# Google ML Kit Vision OCR, On-Device Translation & Startup Reflection
 -keep class com.google.mlkit.** { *; }
+-keep interface com.google.firebase.components.ComponentRegistrar { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep class com.google.android.datatransport.** { *; }
+-keep class androidx.startup.** { *; }
+-keep class androidx.emoji2.** { *; }
+-keep class androidx.lifecycle.** { *; }
 -keep class com.google.android.gms.tasks.** { *; }
 -keep class com.google.android.gms.common.** { *; }
 

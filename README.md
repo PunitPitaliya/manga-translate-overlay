@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.5.0`)
+## Direct Download (`v2.5.1`)
 
-- **Android 14/15 APK (`arm64-v8a`, `55,885,648` bytes — R8 shrunk `-2.86 MB`):**
+- **Android 14/15 APK (`arm64-v8a`, `58,513,883` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `ba48817ebc108fbe30be645578f3d405362c67066e7324509f18245374d430d1`
-- **Google Play Store Bundle (`.aab`, `28,924,033` bytes — R8 + splits):**
+  SHA-256: `5e43d6534b47cba11eefa9a8c1d00c94ccf2ccc8e69202a0f9f44beaf2bc073c`
+- **Google Play Store Bundle (`.aab`, `29,228,807` bytes — splits enabled):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `07b1ca188479137fe31a97391d44d08b94a9a5461941f1393536a52d99504212`
+  SHA-256: `5557e875fd9cab114110179963425309f0f05bef9d4e57a86e5350adf564bdfd`
 - **Privacy Policy (Play Console URL):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Play Store Submission Guide (copy, Data Safety, MediaProjection declaration):**
@@ -19,9 +19,14 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.4.0` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
+Installs right over `v1.0.0–v2.5.0` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
 
-## What's New in `v2.5.0`
+## What's New in `v2.5.1` (Startup Crash Hotfix)
+- **Fixed immediate crash on launch introduced in `v2.5.0`:** disabled R8 `minifyEnabled` / `shrinkResources` after confirming R8 stripped `com.google.firebase.components.ComponentRegistrar` (required at launch by `MlKitInitProvider`) and emitted Kotlin metadata parse warnings against `litertlm-android:0.19.1`. Added explicit keep rules for `ComponentRegistrar`, `androidx.startup`, `emoji2`, `lifecycle`, and `datatransport` in `proguard-rules.pro` for future re-enablement once tested on a physical phone.
+- **Android 8–12 Predictive Back safety:** isolated `android.window.OnBackInvokedCallback` inside a lazy `MainActivity.BackInvokedHelper` class loaded only on Android 13+ (API 33+).
+- Retains all `v2.5.0` **Trust & Privacy**, **Language Trust strip**, `x-goog-api-key` header hardening, `data_extraction_rules.xml`, `backup_rules.xml`, `network_security_config.xml`, adaptive icons, and AAB splits.
+
+## Previous Highlights (`v2.5.0`)
 - **Strong Trust & Transparency — in both `Languages` and `⚙ Settings`:**
   - **Live Language Trust Strip** inside the **Languages** card (`LanguageSupportMatrix`): color-coded status (`OFFLINE` / `PRIVACY` / `NOTICE` / `ACTION`) updating live as you toggle source languages, target language, or mode; tap **`Trust ▸`** to jump directly to the full tab.
   - **3-Tab `⚙ Settings` (`Theme` | `Style` | `Trust & Privacy`):** dedicated plain-language Trust Center with:
@@ -29,11 +34,10 @@ Installs right over `v1.0.0–v2.4.0` using the same signing key (`29af0e93...e9
     - **What Leaves Your Device** (3-mode data-flow matrix highlighting your `ACTIVE` mode)
     - **Your Selected Languages** (live compatibility + honest `21/30` offline OCR / `9` Vision-only / `48/52` ML Kit limits)
     - **Your Data & Controls** (storage readout, one-tap **`Delete All Offline Models`**, **`Clear Saved API Key`**, structured rows for Privacy Policy, Permissions & Data Safety, Licenses, and **`Open Hosted Privacy Policy ↗`**)
-- **Play Store Publishing Optimizations & Security Hardening:**
-  - **R8 minification + `shrinkResources` + `resConfigs 'en'` + AAB splits** (single `3.90 MB` `classes.dex`; APK `-2.86 MB`, AAB `-362 KB`)
+- **Play Store Compliance & Security Hardening:**
   - **API key header hardening (`VisionClient`):** Gemini keys now sent via `x-goog-api-key` header (never URL query strings), with HTTPS-only checks on all calls
-  - **Android 12–15 compliance:** `data_extraction_rules.xml`, `backup_rules.xml`, `network_security_config.xml` (cleartext blocked, system trust anchors only), adaptive + monochrome launcher icons (`res/mipmap-anydpi-v26/`), and Predictive Back (`enableOnBackInvokedCallback="true"` + `OnBackInvokedCallback`)
-  - Added **[PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md)** and synced **[PRIVACY_POLICY.md](PRIVACY_POLICY.md)** to `v2.5.0`.
+  - **Android 12–15 compliance:** `data_extraction_rules.xml`, `backup_rules.xml`, `network_security_config.xml` (cleartext blocked, system trust anchors only), adaptive + monochrome launcher icons (`res/mipmap-anydpi-v26/`), `resConfigs 'en'`, AAB splits, and Predictive Back
+  - Added **[PLAY_STORE_LISTING.md](PLAY_STORE_LISTING.md)** and synced **[PRIVACY_POLICY.md](PRIVACY_POLICY.md)**.
 
 ## Previous Highlights (`v2.4.0`)
 - **Compact Language Selection (~66% shorter):** replaces the tall 10×3 checkbox grid with a single 4-chip preset row (`JP Only`, `East Asian`, `All (30)`, **`Pick…`**), a clickable active-languages summary pill opening a 30-language multi-select dialog, and side-by-side **`Translate into`** & **`Sharpness`** dropdowns.
