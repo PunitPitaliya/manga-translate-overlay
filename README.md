@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.7.0`)
+## Direct Download (`v2.7.1`)
 
-- **Android 14/15 APK (`arm64-v8a`, `60,134,631` bytes):**
+- **Android 14/15 APK (`arm64-v8a`, `60,134,657` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `1ea552125dc1ed0636fe123d2ed29e17ad023e9e982a532a30e5c65faa49b99f`
-- **Google Play Store Bundle (`.aab`, `30,937,095` bytes — splits enabled):**
+  SHA-256: `db2a67729bc7827427eb529af0136c41f10db866e310bfb9d45645de89843cfe`
+- **Google Play Store Bundle (`.aab`, `30,941,074` bytes — splits enabled):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `7b6d8509a81771add16ae1d725e49eaaa4b8c750a93ccbda83fbcb1dd0b77aa8`
+  SHA-256: `8b54b7f803bf8419732ae665a7248e9007fb3f6172e2d66a6cbcfa7a1ce414de`
 - **Privacy Policy (Play Console URL):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Play Store Submission Guide (copy, Data Safety, MediaProjection declaration):**
@@ -19,9 +19,18 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.6.0` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
+Installs right over `v1.0.0–v2.7.0` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
 
-## What's New in `v2.7.0`
+## What's New in `v2.7.1`
+- **Fixed persistent same-language & wrong-script translations across Offline AI, ML Kit, Online Free, and shared caches (6 root causes):**
+  1. **Latin language detection & page-level voting (`OfflineTextParser`, `OcrEngine`):** short/ambiguous bubbles (`"Ok!"`, `"No!"`, `"Gracias!"`) no longer blindly default to `"en"` (which triggered `sameLang` skipping); removed English-colliding `" no "` from Spanish hints and added page-level Latin script voting across all bubbles on the page.
+  2. **Strict unchanged & wrong-script detection (`OfflineTextParser`):** catches punctuation/case/quote echoes (e.g. `"Wait!"` → `"Wait."`) and romanized/English output for 25 strictly non-Latin target languages (including Hindi/Devanagari, Bengali, Tamil, Telugu, Japanese, Korean, Chinese, Arabic, Persian, Urdu, Russian, Hebrew, Thai, Greek, Georgian), while exempting pure numbers/punctuation and short uppercase acronyms (`OK`, `HP`, `TV`, `RPG`).
+  3. **ML Kit `"auto"` & missing-pack fallback (`MlKitTranslator`):** falls back to an installed Latin pack (preferring `"en"`) instead of silently skipping `"auto"` or misclassified bubbles, retries bad outputs once with `"en"`, and throws an honest error instead of silently returning raw text.
+  4. **Online Free batch & retry validation (`FreeTextTranslator`):** uses the page's dominant detected `sl` on batches, rejects blank/unchanged/wrong-script responses, retries in `[srcCode, "auto", "en"]` order, and counts only valid translations as successes.
+  5. **Offline LLM single-bubble prompt & targeted retries (`LocalLlmTranslator`):** sends a marker-free prompt (`buildSingleBubblePrompt`) on 1-bubble pages to stop `[1]` echoing, validates every line before accepting it, tries validated ML Kit fallback (including `"en"` retry), runs up to 4 targeted greedy single-bubble LLM retries (`topK=1, temp=0.0, cap=128`), and reports an error if nothing translates validly.
+  6. **Cache & streaming guards (`OverlayService`, `MainActivity`):** prevents unchanged or wrong-script lines from flashing in live streaming previews or poisoning `TextTranslationCache` / `PageCache`, and upgrades **`Test Offline Translation`** to pick an English sample when appropriate and fail on same-language or wrong-script output.
+
+## Previous Highlights (`v2.7.0`)
 - **New #1 Recommended Offline Model — `Hy-MT3 1.8B Translate` (`1.74 GB`, Universal CPU+GPU, Apache 2.0, no login):** Tencent's newest translation model covering **102 languages** (up from 33 in `Hy-MT2 1.8B`), including strong Hindi & Indic support. Uses the universal CPU+GPU `.litertlm` build to stay safe on **Adreno 650 (Snapdragon 870)** and fit cleanly inside **8 GB physical RAM** (without spilling into slower virtual/Extended RAM). All 5 earlier models remain available so existing downloads keep working untouched.
 - **Upgraded to `LiteRT-LM 0.21.0`:** embeds the OpenCL sampler directly inside the runtime (eliminating external sampler CPU-fallback overhead on Adreno GPUs), adds the experimental **YNNPACK CPU backend**, and improves GPU memory usage & streaming stability.
 - **Live Bubble-by-Bubble Streaming (`sendMessageAsync`):** bubbles now upgrade flicker-free on screen as soon as each `[N]` line completes (never polluting `TextTranslationCache` with partial lines or leaking unclosed `<think>` blocks), with a safe `65s` cancellation timeout.

@@ -162,7 +162,8 @@ public final class OcrEngine {
             }
 
             List<MangaBlock> merged = mergeOverlaps(candidates);
-            return alignKanjiOnlyToPageScript(merged);
+            List<MangaBlock> aligned = alignKanjiOnlyToPageScript(merged);
+            return OfflineTextParser.alignLatinBlocksToPageScript(aligned, enabledSourceLangs);
         } finally {
             if (ownsCopy && ocrBmp != null && !ocrBmp.isRecycled()) {
                 ocrBmp.recycle();

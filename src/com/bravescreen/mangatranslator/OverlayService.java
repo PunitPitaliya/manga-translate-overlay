@@ -1155,9 +1155,11 @@ public final class OverlayService extends Service {
                                         String normOrig = OfflineTextParser.normalizeOcrText(base.orig);
                                         boolean sameLang = base.lang != null && !base.lang.isEmpty()
                                                 && !"auto".equals(base.lang) && base.lang.equalsIgnoreCase(targetCode);
-                                        boolean echoed = cand != null && !sameLang
-                                                && normOrig.length() >= 3 && cand.trim().equalsIgnoreCase(normOrig);
-                                        if (cand != null && !cand.trim().isEmpty() && !echoed) {
+                                        boolean badLive = cand == null || cand.trim().isEmpty()
+                                                || (!sameLang && !OfflineTextParser.isShortAcronymOrNumber(normOrig)
+                                                && (OfflineTextParser.isEffectivelyUnchanged(normOrig, cand)
+                                                || OfflineTextParser.isWrongTargetScript(cand, targetLang)));
+                                        if (!badLive) {
                                             liveBlocks.add(new MangaBlock(
                                                     base.yMin, base.xMin, base.yMax, base.xMax,
                                                     base.orig, cand.trim(), base.lang, base.shape, base.bgColor, base.textColor));
@@ -1186,14 +1188,18 @@ public final class OverlayService extends Service {
                         for (int k = 0; k < missIndices.size(); k++) {
                             MangaBlock tb = llmRes.blocks.get(k);
                             merged[missIndices.get(k)] = tb;
-                            if (tb != null) textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                            if (tb != null && isCacheableTranslation(tb, targetLang)) {
+                                textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                            }
                         }
                         for (MangaBlock m : merged) if (m != null) finalBlocks.add(m);
                     } else {
                         for (MangaBlock m : merged) if (m != null) finalBlocks.add(m);
                         for (MangaBlock tb : llmRes.blocks) {
                             if (tb != null) {
-                                textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                                if (isCacheableTranslation(tb, targetLang)) {
+                                    textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                                }
                                 finalBlocks.add(tb);
                             }
                         }
@@ -1209,14 +1215,18 @@ public final class OverlayService extends Service {
                         for (int k = 0; k < missIndices.size(); k++) {
                             MangaBlock tb = translatedMisses.get(k);
                             merged[missIndices.get(k)] = tb;
-                            if (tb != null) textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                            if (tb != null && isCacheableTranslation(tb, targetLang)) {
+                                textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                            }
                         }
                         for (MangaBlock m : merged) if (m != null) finalBlocks.add(m);
                     } else {
                         for (MangaBlock m : merged) if (m != null) finalBlocks.add(m);
                         for (MangaBlock tb : translatedMisses) {
                             if (tb != null) {
-                                textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                                if (isCacheableTranslation(tb, targetLang)) {
+                                    textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                                }
                                 finalBlocks.add(tb);
                             }
                         }
@@ -1237,7 +1247,9 @@ public final class OverlayService extends Service {
             VisionClient.Result coloredRes = new VisionClient.Result(
                     coloredBlocks, res.latencyMs, res.payloadKb, res.model
             );
-            pageCache.put(scopeKey, hashKey, cleanThumb, coloredRes);
+            if (shouldCachePage(coloredRes.blocks, targetLang)) {
+                pageCache.put(scopeKey, hashKey, cleanThumb, coloredRes);
+            }
 
             final String finalLabel = engineLabel;
             mainHandler.post(() -> {
@@ -1282,6 +1294,37 @@ public final class OverlayService extends Service {
                 bmp.recycle();
             }
         }
+    }
+
+    /** Rejects empty, unchanged, or wrong-script translations before writing into RAM textCache. */
+    private static boolean isCacheableTranslation(MangaBlock b, String targetLang) {
+        if (b == null || b.orig == null || b.text == null) return false;
+        String targetCode = FreeTranslateBatcher.targetLangCode(targetLang);
+        boolean sameLang = b.lang != null && !b.lang.isEmpty()
+                && !"auto".equals(b.lang) && b.lang.equalsIgnoreCase(targetCode);
+        if (sameLang || OfflineTextParser.isShortAcronymOrNumber(b.orig)) return false;
+        return !OfflineTextParser.isEffectivelyUnchanged(b.orig, b.text)
+                && !OfflineTextParser.isWrongTargetScript(b.text, targetLang);
+    }
+
+    /** Prevents caching a page in PageCache when every non-acronym bubble came back untranslated or in the wrong script. */
+    private static boolean shouldCachePage(List<MangaBlock> blocks, String targetLang) {
+        if (blocks == null || blocks.isEmpty()) return true;
+        String targetCode = FreeTranslateBatcher.targetLangCode(targetLang);
+        int checkable = 0;
+        int valid = 0;
+        for (MangaBlock b : blocks) {
+            if (b == null || b.orig == null) continue;
+            boolean sameLang = b.lang != null && !b.lang.isEmpty()
+                    && !"auto".equals(b.lang) && b.lang.equalsIgnoreCase(targetCode);
+            if (sameLang || OfflineTextParser.isShortAcronymOrNumber(b.orig)) continue;
+            checkable++;
+            if (!OfflineTextParser.isEffectivelyUnchanged(b.orig, b.text)
+                    && !OfflineTextParser.isWrongTargetScript(b.text, targetLang)) {
+                valid++;
+            }
+        }
+        return checkable == 0 || valid > 0;
     }
 
     /** Computes luminance MAD over only the upper 72% of the frame so bottom-screen Toasts do not cancel LLM jobs. */

@@ -666,7 +666,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.7");
+        verChip.setText("v2.7.1");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1560,7 +1560,7 @@ public final class MainActivity extends Activity {
                                 + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
                                 + "• Hy-MT3 1.8B & Hy-MT2 1.8B translation models by Tencent & litert-community (Apache 2.0)\n"
                                 + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n\n"
-                                + "Manga Translate Overlay v2.7.0 (targetSdk 35)\n"
+                                + "Manga Translate Overlay v2.7.1 (targetSdk 35)\n"
                                 + "Zero ad or tracking SDKs bundled."));
 
         actionListRow(ctrlCard, "Open Hosted Privacy Policy ↗", "View full document on GitHub in your browser", ACCENT_VISION, () -> {
@@ -1572,7 +1572,7 @@ public final class MainActivity extends Activity {
         });
 
         TextView footer = new TextView(this);
-        footer.setText("Manga Translate Overlay v2.7.0 • HTTPS-only • No backup • Zero tracking");
+        footer.setText("Manga Translate Overlay v2.7.1 • HTTPS-only • No backup • Zero tracking");
         footer.setTextColor(pal.textSecondary);
         footer.setTextSize(11f);
         footer.setGravity(Gravity.CENTER);
@@ -1970,8 +1970,15 @@ public final class MainActivity extends Activity {
             LocalLlmTranslator tester = null;
             MlKitTranslator mlTester = new MlKitTranslator();
             try {
+                List<String> enabled = prefs.getEnabledSourceLangs();
+                boolean useEnglishSample = (enabled.contains("en") && !enabled.contains("ja") && !"English".equalsIgnoreCase(tgtLang))
+                        || ("Japanese".equalsIgnoreCase(tgtLang) && enabled.contains("en"));
+                String sampleText = useEnglishSample
+                        ? "What are you doing? Let's run right now!"
+                        : "大丈夫？今すぐ行こう！";
+                String sampleLang = useEnglishSample ? "en" : "ja";
                 List<MangaBlock> sample = Collections.singletonList(
-                        new MangaBlock(100, 100, 220, 400, "大丈夫？今すぐ行こう！", "", "ja", "bubble", 0, 0));
+                        new MangaBlock(100, 100, 220, 400, sampleText, "", sampleLang, "bubble", 0, 0));
                 if (llmReady) {
                     tester = new LocalLlmTranslator(getApplicationContext());
                     LocalLlmTranslator.TranslationResult res = tester.translateBlocks(
@@ -1979,6 +1986,11 @@ public final class MainActivity extends Activity {
                             msg -> runOnUiThread(() -> tvOfflineStatus.setText(msg)));
                     long ms = System.currentTimeMillis() - t0;
                     String out = res.blocks.get(0).text;
+                    if (OfflineTextParser.isEffectivelyUnchanged(sampleText, out)
+                            || OfflineTextParser.isWrongTargetScript(out, tgtLang)) {
+                        throw new IllegalStateException("Returned same-language/wrong-script output for "
+                                + sampleLang.toUpperCase(Locale.US) + " → " + tgtLang + ": " + out);
+                    }
                     runOnUiThread(() -> {
                         tvOfflineStatus.setText("OK [" + res.label + ", " + String.format(Locale.US, "%.1fs", ms / 1000f) + "]: " + out);
                         tvOfflineStatus.setTextColor(pal.okText);
@@ -1987,6 +1999,11 @@ public final class MainActivity extends Activity {
                     List<MangaBlock> res = mlTester.translateBlocks(sample, tgtLang);
                     long ms = System.currentTimeMillis() - t0;
                     String out = res.get(0).text;
+                    if (OfflineTextParser.isEffectivelyUnchanged(sampleText, out)
+                            || OfflineTextParser.isWrongTargetScript(out, tgtLang)) {
+                        throw new IllegalStateException("ML Kit returned same-language/wrong-script output for "
+                                + sampleLang.toUpperCase(Locale.US) + " → " + tgtLang + ": " + out);
+                    }
                     runOnUiThread(() -> {
                         tvOfflineStatus.setText("OK [ML Kit fallback, " + ms + "ms]: " + out);
                         tvOfflineStatus.setTextColor(pal.okText);

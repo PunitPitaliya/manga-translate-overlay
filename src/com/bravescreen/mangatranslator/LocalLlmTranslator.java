@@ -330,14 +330,21 @@ public final class LocalLlmTranslator {
             String modelId,
             String targetLang,
             List<String> origLines,
+            List<String> srcCodes,
             StreamListener streamListener
     ) throws Exception {
         int maxOutTokens = OfflineTextParser.estimateMaxOutputTokens(origLines, targetLang);
         if (isHyMt(modelId)) {
             // Tencent Hy-MT2/Hy-MT3 expect one single user message with no system role and a fresh conversation per page.
-            String prompt = isHyMt3(modelId)
-                    ? OfflineTextParser.buildHyMt3Prompt(origLines, targetLang)
-                    : OfflineTextParser.buildHyMt2Prompt(origLines, targetLang);
+            String prompt;
+            if (origLines.size() == 1) {
+                String sc = (srcCodes != null && !srcCodes.isEmpty()) ? srcCodes.get(0) : "auto";
+                prompt = OfflineTextParser.buildSingleBubblePrompt(origLines.get(0), sc, targetLang, isHyMt3(modelId));
+            } else {
+                prompt = isHyMt3(modelId)
+                        ? OfflineTextParser.buildHyMt3Prompt(origLines, targetLang)
+                        : OfflineTextParser.buildHyMt2Prompt(origLines, targetLang);
+            }
             ConversationConfig hyCfg = new ConversationConfig(
                     null,
                     Collections.emptyList(),
@@ -357,7 +364,13 @@ public final class LocalLlmTranslator {
         }
 
         String sysPrompt = OfflineTextParser.buildSystemInstruction(targetLang);
-        String userPrompt = OfflineTextParser.buildBatchPrompt(origLines, targetLang);
+        String userPrompt;
+        if (origLines.size() == 1) {
+            String sc = (srcCodes != null && !srcCodes.isEmpty()) ? srcCodes.get(0) : "auto";
+            userPrompt = OfflineTextParser.buildSingleBubblePrompt(origLines.get(0), sc, targetLang, false);
+        } else {
+            userPrompt = OfflineTextParser.buildBatchPrompt(origLines, targetLang);
+        }
         Map<String, Object> extraCtx = Collections.singletonMap("enable_thinking", Boolean.FALSE);
 
         // Fast path: clone prefilled system-prompt KV cache to skip re-prefilling on every page.
@@ -386,6 +399,36 @@ public final class LocalLlmTranslator {
         );
         try (Conversation conv = eng.createConversation(convCfg)) {
             return streamConversation(conv, userPrompt, extraCtx, maxOutTokens, origLines.size(), streamListener);
+        }
+    }
+
+    private String retrySingleBubbleWithLlm(Engine eng, String modelId, String orig, String srcCode, String targetLang) {
+        try {
+            String prompt = OfflineTextParser.buildSingleBubblePrompt(orig, srcCode, targetLang, isHyMt3(modelId));
+            int cap = 128;
+            ConversationConfig cfg = new ConversationConfig(
+                    isHyMt(modelId) ? null : Contents.Companion.of(OfflineTextParser.buildSystemInstruction(targetLang)),
+                    Collections.emptyList(),
+                    Collections.emptyList(),
+                    new SamplerConfig(1, 0.90, 0.0, 0),
+                    false,
+                    Collections.emptyList(),
+                    isHyMt(modelId) ? Collections.emptyMap() : Collections.singletonMap("enable_thinking", Boolean.FALSE),
+                    null,
+                    false,
+                    cap,
+                    isHyMt(modelId) ? null : new ThinkingConfig(false, 0)
+            );
+            try (Conversation conv = eng.createConversation(cfg)) {
+                StreamOutput out = streamConversation(
+                        conv, prompt,
+                        isHyMt(modelId) ? Collections.emptyMap() : Collections.singletonMap("enable_thinking", Boolean.FALSE),
+                        cap, 1, null);
+                String[] parsed = OfflineTextParser.parseNumberedTranslations(out.text, 1);
+                return parsed[0] != null ? parsed[0].trim() : null;
+            }
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -503,11 +546,15 @@ public final class LocalLlmTranslator {
             public TranslationResult call() throws Exception {
                 Engine eng = ensureEngineLocked(modelId, backendPref, statusListener);
                 List<String> origLines = new ArrayList<>(ocrBlocks.size());
-                for (MangaBlock b : ocrBlocks) origLines.add(b.orig);
+                List<String> srcCodes = new ArrayList<>(ocrBlocks.size());
+                for (MangaBlock b : ocrBlocks) {
+                    origLines.add(b.orig);
+                    srcCodes.add(b.lang);
+                }
 
                 StreamOutput output;
                 try {
-                    output = runSingleInference(eng, modelId, targetLang, origLines, streamListener);
+                    output = runSingleInference(eng, modelId, targetLang, origLines, srcCodes, streamListener);
                 } catch (Throwable t) {
                     // LiteRT-LM Issue #1860: Engine.initialize() can succeed on GPU even when OpenCL is unavailable,
                     // failing only on the first sendMessage(). Automatically switch to CPU once and retry!
@@ -521,7 +568,7 @@ public final class LocalLlmTranslator {
                         }
                         eng = ensureEngineLocked(modelId, AppPrefs.BACKEND_CPU, statusListener);
                         try {
-                            output = runSingleInference(eng, modelId, targetLang, origLines, streamListener);
+                            output = runSingleInference(eng, modelId, targetLang, origLines, srcCodes, streamListener);
                         } catch (Throwable cpuErr) {
                             android.util.Log.e("MangaTranslate", "LiteRT-LM CPU retry inference failed", cpuErr);
                             String cpuMsg = cpuErr.getMessage() != null ? cpuErr.getMessage() : cpuErr.getClass().getSimpleName();
@@ -539,7 +586,10 @@ public final class LocalLlmTranslator {
                 List<MangaBlock> out = new ArrayList<>(ocrBlocks.size());
                 int llmHits = 0;
                 int fallbackCount = 0;
+                int retryCount = 0;
+                final int maxSingleRetries = 4;
                 String targetCode = FreeTranslateBatcher.targetLangCode(targetLang);
+
                 for (int i = 0; i < ocrBlocks.size(); i++) {
                     MangaBlock b = ocrBlocks.get(i);
                     String normOrig = OfflineTextParser.normalizeOcrText(b.orig);
@@ -547,28 +597,57 @@ public final class LocalLlmTranslator {
                     String srcCode = (b.lang != null && !b.lang.isEmpty() && !"auto".equals(b.lang))
                             ? b.lang : "";
                     boolean sameLang = !srcCode.isEmpty() && srcCode.equalsIgnoreCase(targetCode);
-                    boolean echoedSource = translated != null && !sameLang
-                            && normOrig.length() >= 3 && translated.trim().equalsIgnoreCase(normOrig);
-                    if (translated != null && !translated.trim().isEmpty() && !echoedSource) {
+                    boolean shortSafe = OfflineTextParser.isShortAcronymOrNumber(normOrig);
+                    boolean blank = translated == null || translated.trim().isEmpty();
+                    boolean bad = blank || (!sameLang && !shortSafe
+                            && (OfflineTextParser.isEffectivelyUnchanged(normOrig, translated)
+                            || OfflineTextParser.isWrongTargetScript(translated, targetLang)));
+
+                    if (!bad) {
                         llmHits++;
-                    } else {
+                    } else if (!sameLang && !shortSafe) {
+                        // 1) Fast validated ML Kit fallback (~50ms if packs installed)
                         String bestFallback = null;
                         if (fallback != null) {
                             try {
-                                String ml = fallback.translateSingle(b.orig, b.lang, targetLang, false);
-                                if (ml != null && !ml.trim().isEmpty() && !ml.trim().equalsIgnoreCase(normOrig)) {
+                                String trySrc = !srcCode.isEmpty() ? srcCode : "en";
+                                String ml = fallback.translateSingle(b.orig, trySrc, targetLang, false);
+                                if (ml != null && !ml.trim().isEmpty()
+                                        && !OfflineTextParser.isEffectivelyUnchanged(normOrig, ml)
+                                        && !OfflineTextParser.isWrongTargetScript(ml, targetLang)) {
                                     bestFallback = ml;
                                     fallbackCount++;
+                                } else if (!"en".equals(trySrc) && !"en".equalsIgnoreCase(targetCode)) {
+                                    String mlEn = fallback.translateSingle(b.orig, "en", targetLang, false);
+                                    if (mlEn != null && !mlEn.trim().isEmpty()
+                                            && !OfflineTextParser.isEffectivelyUnchanged(normOrig, mlEn)
+                                            && !OfflineTextParser.isWrongTargetScript(mlEn, targetLang)) {
+                                        bestFallback = mlEn;
+                                        fallbackCount++;
+                                    }
                                 }
                             } catch (Exception ignored) {}
                         }
                         if (bestFallback != null) {
                             translated = bestFallback;
-                        } else if (translated != null && !translated.trim().isEmpty() && sameLang) {
-                            llmHits++;
-                        } else if (translated == null || translated.trim().isEmpty()) {
+                        } else if (ocrBlocks.size() > 1 && retryCount < maxSingleRetries) {
+                            // 2) Targeted single-bubble greedy retry (marker-free prompt)
+                            retryCount++;
+                            String retryVal = retrySingleBubbleWithLlm(eng, modelId, b.orig, srcCode, targetLang);
+                            if (retryVal != null && !retryVal.isEmpty()
+                                    && !OfflineTextParser.isEffectivelyUnchanged(normOrig, retryVal)
+                                    && !OfflineTextParser.isWrongTargetScript(retryVal, targetLang)) {
+                                translated = retryVal;
+                                llmHits++;
+                            }
+                        }
+                        if (translated == null || translated.trim().isEmpty()) {
                             translated = b.orig;
                         }
+                    } else if (blank) {
+                        translated = b.orig;
+                    } else {
+                        llmHits++;
                     }
                     out.add(new MangaBlock(b.yMin, b.xMin, b.yMax, b.xMax, b.orig, translated.trim(), b.lang, b.shape, b.bgColor, b.textColor));
                 }
@@ -576,7 +655,7 @@ public final class LocalLlmTranslator {
                 if (llmHits == 0 && fallbackCount == 0) {
                     String preview = OfflineTextParser.stripThinking(rawReply).replaceAll("\\s+", " ").trim();
                     if (preview.length() > 90) preview = preview.substring(0, 90) + "...";
-                    throw new IllegalStateException("Offline LLM (" + activeBackendName + ") returned untranslated/unparseable reply for "
+                    throw new IllegalStateException("Offline LLM (" + activeBackendName + ") returned untranslated/wrong-script output for "
                             + targetLang + (preview.isEmpty() ? " (empty output" + output.channelSummary + ")" : ": " + preview));
                 }
 

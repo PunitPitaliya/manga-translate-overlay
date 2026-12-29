@@ -110,17 +110,20 @@ public final class MlKitTranslator {
             throw new IllegalStateException("Missing ML Kit offline pack for " + targetLangName + " (" + tgt.toUpperCase() + "). Download it in Settings → Offline AI.");
         }
 
-        // Verify at least one source pack on the page is downloaded so raw OCR text is never cached as translated.
+        // Verify at least one usable source pack is downloaded (including "en" fallback for Latin/auto text).
         if (!ocrBlocks.isEmpty()) {
             boolean anySourceReady = false;
             String missingSample = null;
             for (MangaBlock b : ocrBlocks) {
-                String src = toMlKitCode(b.lang);
+                String src = resolveUsableSrc(b.lang, b.orig, tgt, downloaded);
                 if (src != null && (src.equals(tgt) || downloaded.contains(src))) {
                     anySourceReady = true;
                     break;
                 }
-                if (missingSample == null && src != null) missingSample = src.toUpperCase();
+                if (missingSample == null) {
+                    String rawCode = toMlKitCode(b.lang);
+                    if (rawCode != null) missingSample = rawCode.toUpperCase();
+                }
             }
             if (!anySourceReady && missingSample != null) {
                 throw new IllegalStateException("Missing ML Kit offline pack for " + missingSample + " → " + tgt.toUpperCase() + ". Download packs in Settings → Offline AI.");
@@ -132,13 +135,27 @@ public final class MlKitTranslator {
         int succeeded = 0;
         Throwable lastErr = null;
         for (MangaBlock b : ocrBlocks) {
-            String src = toMlKitCode(b.lang);
+            String src = resolveUsableSrc(b.lang, b.orig, tgt, downloaded);
             String translated = b.orig;
             if (src != null && !src.equals(tgt) && downloaded.contains(src) && downloaded.contains(tgt)) {
                 attempted++;
                 try {
-                    translated = translateSingle(b.orig, src, tgt, false);
-                    succeeded++;
+                    String cand = translateSingle(b.orig, src, tgt, false);
+                    boolean bad = OfflineTextParser.isEffectivelyUnchanged(b.orig, cand)
+                            || OfflineTextParser.isWrongTargetScript(cand, targetLangName);
+                    if (bad && !"en".equals(src) && !"en".equals(tgt)
+                            && downloaded.contains("en") && looksLatin(b.orig)) {
+                        String enRetry = translateSingle(b.orig, "en", tgt, false);
+                        if (!OfflineTextParser.isEffectivelyUnchanged(b.orig, enRetry)
+                                && !OfflineTextParser.isWrongTargetScript(enRetry, targetLangName)) {
+                            cand = enRetry;
+                            bad = false;
+                        }
+                    }
+                    translated = cand;
+                    if (!bad || OfflineTextParser.isShortAcronymOrNumber(b.orig)) {
+                        succeeded++;
+                    }
                 } catch (Throwable t) {
                     lastErr = t;
                     android.util.Log.e("MangaTranslate", "ML Kit translate failed (" + src + "->" + tgt + ")", t);
@@ -147,11 +164,53 @@ public final class MlKitTranslator {
             }
             out.add(new MangaBlock(b.yMin, b.xMin, b.yMax, b.xMax, b.orig, translated, b.lang, b.shape, b.bgColor, b.textColor));
         }
-        if (attempted > 0 && succeeded == 0 && lastErr != null) {
-            String reason = lastErr.getMessage() != null ? lastErr.getMessage() : lastErr.getClass().getSimpleName();
-            throw new IllegalStateException("ML Kit offline translation failed: " + reason);
+        if (attempted > 0 && succeeded == 0) {
+            if (lastErr != null) {
+                String reason = lastErr.getMessage() != null ? lastErr.getMessage() : lastErr.getClass().getSimpleName();
+                throw new IllegalStateException("ML Kit offline translation failed: " + reason);
+            }
+            throw new IllegalStateException("ML Kit returned untranslated text for " + targetLangName + " — verify source/target packs or switch to Hy-MT3 Offline AI.");
         }
         return out;
+    }
+
+    /** Picks b.lang when its pack is installed, or falls back to an installed Latin pack (preferring "en") for auto/misclassified bubbles. */
+    private static String resolveUsableSrc(String rawLang, String orig, String tgtMlKit, Set<String> downloaded) {
+        String direct = toMlKitCode(rawLang);
+        if (direct != null && (direct.equals(tgtMlKit) || downloaded.contains(direct))) {
+            return direct;
+        }
+        if (looksLatin(orig)) {
+            if (!"en".equals(tgtMlKit) && downloaded.contains("en")) {
+                return "en";
+            }
+            String singleLatin = null;
+            int latinMatches = 0;
+            for (String code : downloaded) {
+                if (!code.equals(tgtMlKit) && OfflineTextParser.isLatinSourceLang(code)) {
+                    singleLatin = code;
+                    latinMatches++;
+                }
+            }
+            if (latinMatches == 1) return singleLatin;
+        }
+        return direct;
+    }
+
+    private static boolean looksLatin(String s) {
+        if (s == null) return false;
+        int latin = 0;
+        int letters = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (Character.isLetter(ch)) {
+                letters++;
+                if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= 0x00C0 && ch <= 0x024F)) {
+                    latin++;
+                }
+            }
+        }
+        return letters > 0 && latin * 2 >= letters;
     }
 
     /** Downloads all selected source packs + target pack (~30 MB each) so fast offline fallback is ready. */

@@ -93,6 +93,45 @@ public final class AllLanguageMatrixTest {
         ok(BubbleStyle.parseColorHex("not-a-color") == null, "rejects invalid hex");
         ok(colored.summaryLabel().contains("Custom color"), "summary notes custom color");
 
+        // 6. v2.7.1 same-language & wrong-script prevention regression tests
+        ok(OfflineTextParser.isEffectivelyUnchanged("What are you doing?", "What are you doing"), "catches stripped punctuation echo");
+        ok(OfflineTextParser.isEffectivelyUnchanged("WAIT!", "\"Wait.\""), "catches quoted/cased/punct echo");
+        ok(!OfflineTextParser.isEffectivelyUnchanged("What are you doing?", "तुम क्या कर रहे हो?"), "accepts English->Hindi Devanagari");
+        ok(OfflineTextParser.isWrongTargetScript("What are you doing?", "Hindi"), "flags English output for Hindi");
+        ok(OfflineTextParser.isWrongTargetScript("Kya kar rahe ho?", "Hindi"), "flags romanized Hinglish for Hindi");
+        ok(!OfflineTextParser.isWrongTargetScript("तुम क्या कर रहे हो?", "Hindi"), "accepts Hindi Devanagari");
+        ok(!OfflineTextParser.isWrongTargetScript("HP", "Hindi"), "allows short acronym HP");
+        ok(!OfflineTextParser.isWrongTargetScript("अरे! OK चलो!", "Hindi"), "allows mixed loanword with Devanagari");
+        ok(OfflineTextParser.isWrongTargetScript("Hello world", "Japanese"), "flags English for Japanese");
+        ok(!OfflineTextParser.isWrongTargetScript("こんにちは", "Japanese"), "accepts Japanese kana");
+        ok(OfflineTextParser.isWrongTargetScript("Stop right there", "Russian"), "flags English for Russian");
+        ok(!OfflineTextParser.isWrongTargetScript("Стой прямо там", "Russian"), "accepts Russian Cyrillic");
+        ok(OfflineTextParser.isWrongTargetScript("Hello friend", "Arabic"), "flags English for Arabic");
+        ok(!OfflineTextParser.isWrongTargetScript("مرحبا صديقي", "Arabic"), "accepts Arabic script");
+        ok(!OfflineTextParser.isWrongTargetScript("Hello friend", "Spanish"), "Latin target relies on unchanged check");
+
+        // Weak/ambiguous Latin bubbles return "auto" individually, then inherit page dominant lang via alignLatinBlocksToPageScript
+        ok("auto".equals(OfflineTextParser.detectScriptLang("Ok!", allSources)), "ambiguous short bubble returns auto instead of en");
+        ok("auto".equals(OfflineTextParser.detectScriptLang("No!", allSources)), "short 'No!' does not misclassify as Spanish");
+        List<MangaBlock> esPage = Arrays.asList(
+                new MangaBlock(0, 0, 100, 100, "¿Qué estás haciendo con la puerta?", "", OfflineTextParser.detectScriptLang("¿Qué estás haciendo con la puerta?", allSources), "bubble", 0, 0),
+                new MangaBlock(120, 0, 220, 100, "No!", "", OfflineTextParser.detectScriptLang("No!", allSources), "bubble", 0, 0)
+        );
+        List<MangaBlock> alignedEs = OfflineTextParser.alignLatinBlocksToPageScript(esPage, allSources);
+        ok("es".equals(alignedEs.get(0).lang) && "es".equals(alignedEs.get(1).lang), "short bubble inherits page dominant Spanish");
+
+        List<MangaBlock> enPage = Arrays.asList(
+                new MangaBlock(0, 0, 100, 100, "What are you doing with my bag?", "", OfflineTextParser.detectScriptLang("What are you doing with my bag?", allSources), "bubble", 0, 0),
+                new MangaBlock(120, 0, 220, 100, "No!", "", OfflineTextParser.detectScriptLang("No!", allSources), "bubble", 0, 0)
+        );
+        List<MangaBlock> alignedEn = OfflineTextParser.alignLatinBlocksToPageScript(enPage, allSources);
+        ok("en".equals(alignedEn.get(0).lang) && "en".equals(alignedEn.get(1).lang), "short bubble inherits page dominant English");
+
+        // Marker-free single-bubble prompt avoids [1] tags
+        String singleHy3 = OfflineTextParser.buildSingleBubblePrompt("Wait for me!", "en", "Hindi", true);
+        ok(singleHy3.contains("from English") && singleHy3.contains("Hindi") && singleHy3.contains("Devanagari") && !singleHy3.contains("[1]"),
+                "single-bubble Hy-MT3 prompt is marker-free with source+target hints");
+
         System.out.println("AllLanguageMatrixTest PASSED (" + passed + " assertions)");
     }
 }

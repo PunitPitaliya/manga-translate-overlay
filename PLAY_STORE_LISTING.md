@@ -1,6 +1,6 @@
-# Google Play Store Publishing Guide — Manga Translate Overlay (`v2.7.0`)
+# Google Play Store Publishing Guide — Manga Translate Overlay (`v2.7.1`)
 
-Ready-to-paste copy and exact policy declarations for submitting `downloads/manga-translate-overlay.aab` (`versionCode 17`, `versionName 2.7.0`, `targetSdk 35`) to Google Play Console.
+Ready-to-paste copy and exact policy declarations for submitting `downloads/manga-translate-overlay.aab` (`versionCode 18`, `versionName 2.7.1`, `targetSdk 35`) to Google Play Console.
 
 ## 1. Store Listing Copy
 
