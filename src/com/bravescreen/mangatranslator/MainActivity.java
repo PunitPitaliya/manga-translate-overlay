@@ -489,7 +489,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.2");
+        verChip.setText("v2.2.1");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -868,7 +868,7 @@ public final class MainActivity extends Activity {
                         + "• Qwen3 1.7B / Qwen3 0.6B quantized models by Alibaba Qwen & litert-community (Apache 2.0)\n"
                         + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n"
                         + "  Note: ML Kit Translate fallback does not support Malayalam, Punjabi, Odia, or Nepali.\n\n"
-                        + "Manga Translate Overlay v2.2.0\n"
+                        + "Manga Translate Overlay v2.2.1\n"
                         + "No tracking or advertising SDKs bundled."));
 
         LinearLayout.LayoutParams lLp1 = new LinearLayout.LayoutParams(0, dp(36), 1f);
@@ -1076,7 +1076,11 @@ public final class MainActivity extends Activity {
         String modelId = currentSelectedOfflineModelId();
         String backendPref = prefs.getOfflineBackend();
         String tgtLang = prefs.getTargetLang();
-        tvOfflineStatus.setText("Running offline self-test...");
+        boolean llmReady = !AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId)
+                && OfflineModelManager.isDownloaded(getApplicationContext(), modelId);
+        tvOfflineStatus.setText(llmReady
+                ? "Running offline AI self-test (" + modelId + ")..."
+                : "Qwen3 not downloaded — testing ML Kit fallback...");
         tvOfflineStatus.setTextColor(pal.infoAccent);
 
         new Thread(() -> {
@@ -1086,7 +1090,7 @@ public final class MainActivity extends Activity {
             try {
                 List<MangaBlock> sample = Collections.singletonList(
                         new MangaBlock(100, 100, 220, 400, "大丈夫？今すぐ行こう！", "", "ja", "bubble", 0, 0));
-                if (!AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId) && OfflineModelManager.isDownloaded(getApplicationContext(), modelId)) {
+                if (llmReady) {
                     tester = new LocalLlmTranslator(getApplicationContext());
                     LocalLlmTranslator.TranslationResult res = tester.translateBlocks(
                             sample, modelId, backendPref, tgtLang, mlTester,
@@ -1102,15 +1106,22 @@ public final class MainActivity extends Activity {
                     long ms = System.currentTimeMillis() - t0;
                     String out = res.get(0).text;
                     runOnUiThread(() -> {
-                        tvOfflineStatus.setText("OK [ML Kit, " + ms + "ms]: " + out);
+                        tvOfflineStatus.setText("OK [ML Kit fallback, " + ms + "ms]: " + out);
                         tvOfflineStatus.setTextColor(pal.okText);
                     });
                 }
             } catch (Throwable t) {
                 String msg = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                String details = "Model: " + modelId
+                        + "\nQwen3 downloaded: " + (llmReady ? "Yes" : "No")
+                        + "\nBackend setting: " + backendPref
+                        + "\nTarget language: " + tgtLang
+                        + "\nAndroid API: " + Build.VERSION.SDK_INT
+                        + "\n\nError:\n" + msg;
                 runOnUiThread(() -> {
                     tvOfflineStatus.setText("Test failed: " + msg);
                     tvOfflineStatus.setTextColor(pal.statusAccent);
+                    showInfoDialog("Offline Self-Test Failed", details);
                 });
             } finally {
                 if (tester != null) tester.shutdown();

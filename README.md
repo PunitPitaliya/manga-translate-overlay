@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.2.0`)
+## Direct Download (`v2.2.1`)
 
-- **Android 14/15 APK (`arm64-v8a`, `58,726,959` bytes):**
+- **Android 14/15 APK (`arm64-v8a`, `58,727,065` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `4527d92bf09fa6fd32705e7122018a92c0c202e6ca1bc681de43262ddf25ba16`
-- **Google Play Store Bundle (`.aab`, `29,271,116` bytes):**
+  SHA-256: `929530a51e9a0b261adc789cc4df81c459a45d9800b4f7deae0a68c2cee369ec`
+- **Google Play Store Bundle (`.aab`, `29,272,587` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `be667a29fb76b8a28a882eee16544b123e0af4cd175df3e0f443c4f3c5ca5c61`
+  SHA-256: `612b8885f65e1a76908459ab80272c6f74b4c5a65b19e3c4b24fccdf3cc5a2b4`
 - **Privacy Policy (for Play Console listing):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Brave Extension CRX3 (`1.102+` / Nightly):**
@@ -17,9 +17,16 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.0.0` using the same signing key (`29af0e93...e97b2`), preserving your saved API key and settings.
+Installs right over `v1.0.0–v2.2.0` using the same signing key (`29af0e93...e97b2`), preserving your saved API key and settings.
 
-## What's New in `v2.2.0`
+## What's New in `v2.2.1` (Critical Offline Mode Hotfix)
+- **Declared optional OpenCL / VNDK native libraries in `AndroidManifest.xml`** (`libvndksupport.so`, `libOpenCL.so`) required by LiteRT-LM on Android 12–15, plus `android:largeHeap="true"`.
+- **Automatic GPU→CPU fallback on first inference (`LocalLlmTranslator`):** handles LiteRT-LM issue #1860 where `Engine.initialize()` succeeds on GPU and `sendMessage()` fails later with missing OpenCL — closes GPU engine once, retries on CPU automatically, and remembers the fallback for the session.
+- **Improved Qwen3 non-thinking output:** passes `enable_thinking=false` directly to `sendMessage(prompt, extraContext)`, sets `ThinkingConfig(false, 0)`, raises `maxOutputToken` to `1024`, and reports channel sizes on empty replies.
+- **No more toast-cancelled offline jobs (`OverlayService`):** manual taps are never auto-cancelled, and auto-scroll ignores bottom-screen toast luminance changes while the offline LLM runs.
+- **Hardened ML Kit fallback & diagnostics:** raised pack-query (`10s`) and translate (`20s`) timeouts, throws real errors instead of caching raw text when all translations fail, and shows a full diagnostic dialog if `Test Offline Translation` fails.
+
+## Previous Highlights (`v2.2.0`)
 
 ### 1. Massive Language Expansion (30 Source × 52 Target) + Devanagari Offline OCR
 - **30 source languages** (up from 12): East Asian (`ja`, `ko`, `zh-CN`, `zh-TW`), English & European (`en`, `de`, `fr`, `es`, `it`, `pt`, `pl`, `tr`, `nl`, `sv`, `cs`), Southeast Asian (`th`, `id`, `vi`, `ms`, `tl`), Indian & South Asian (`hi`, `mr`, `bn`, `ta`, `te`, `ur`), and Slavic & Middle Eastern (`ru`, `uk`, `ar`, `fa`).

@@ -97,7 +97,7 @@ public final class MlKitTranslator {
         if (allowDownload) {
             Tasks.await(t.downloadModelIfNeeded(new DownloadConditions.Builder().build()), 90, TimeUnit.SECONDS);
         }
-        return Tasks.await(t.translate(OfflineTextParser.normalizeOcrText(text)), 8, TimeUnit.SECONDS);
+        return Tasks.await(t.translate(OfflineTextParser.normalizeOcrText(text)), 20, TimeUnit.SECONDS);
     }
 
     public List<MangaBlock> translateBlocks(List<MangaBlock> ocrBlocks, String targetLangName) throws Exception {
@@ -128,17 +128,28 @@ public final class MlKitTranslator {
         }
 
         List<MangaBlock> out = new ArrayList<>(ocrBlocks.size());
+        int attempted = 0;
+        int succeeded = 0;
+        Throwable lastErr = null;
         for (MangaBlock b : ocrBlocks) {
             String src = toMlKitCode(b.lang);
             String translated = b.orig;
             if (src != null && !src.equals(tgt) && downloaded.contains(src) && downloaded.contains(tgt)) {
+                attempted++;
                 try {
                     translated = translateSingle(b.orig, src, tgt, false);
-                } catch (Exception ignored) {
+                    succeeded++;
+                } catch (Throwable t) {
+                    lastErr = t;
+                    android.util.Log.e("MangaTranslate", "ML Kit translate failed (" + src + "->" + tgt + ")", t);
                     translated = b.orig;
                 }
             }
             out.add(new MangaBlock(b.yMin, b.xMin, b.yMax, b.xMax, b.orig, translated, b.lang, b.shape, b.bgColor, b.textColor));
+        }
+        if (attempted > 0 && succeeded == 0 && lastErr != null) {
+            String reason = lastErr.getMessage() != null ? lastErr.getMessage() : lastErr.getClass().getSimpleName();
+            throw new IllegalStateException("ML Kit offline translation failed: " + reason);
         }
         return out;
     }
@@ -173,12 +184,14 @@ public final class MlKitTranslator {
         try {
             Set<TranslateRemoteModel> models = Tasks.await(
                     RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel.class),
-                    5, TimeUnit.SECONDS
+                    10, TimeUnit.SECONDS
             );
             for (TranslateRemoteModel m : models) {
                 out.add(m.getLanguage());
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            android.util.Log.w("MangaTranslate", "Failed querying downloaded ML Kit models", t);
+        }
         return out;
     }
 

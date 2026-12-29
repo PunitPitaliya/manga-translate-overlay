@@ -99,6 +99,8 @@ public final class OverlayService extends Service {
     // Cross-thread state flags
     private volatile boolean overlayVisible = false;
     private volatile boolean capturing = false;
+    private volatile boolean offlineLlmBusy = false;
+    private volatile boolean currentJobManual = false;
     private volatile boolean autoScrollActive = true;
     private volatile boolean awaitingPostOverlayRef = false;
     private volatile boolean pollingScheduled = false;
@@ -156,19 +158,25 @@ public final class OverlayService extends Service {
             }
 
             // If user scrolled while an API request is in flight: cancel stale response & hide old bubbles immediately!
+            // Never cancel manual taps or let bottom-screen loading toasts abort slow offline LLM initialization.
             if (isBusy) {
-                if (thumb != null && lastCleanThumb != null
-                        && ScrollDetector.meanAbsDiff(thumb, lastCleanThumb) >= moveThresh) {
-                    captureGen.incrementAndGet();
-                    capturing = false;
-                    awaitingCacheCheck = true;
-                    recycleCleanFrame();
-                    scrollDetector.markMovedWhileBusy(thumb, now);
-                    lastCleanThumb = thumb;
-                    mainHandler.post(() -> {
-                        if (fabView != null) fabView.setBusy(false);
-                        hideOverlayFast();
-                    });
+                if (!currentJobManual && thumb != null && lastCleanThumb != null) {
+                    double cancelDiff = offlineLlmBusy
+                            ? upperMeanAbsDiff(thumb, lastCleanThumb)
+                            : ScrollDetector.meanAbsDiff(thumb, lastCleanThumb);
+                    double cancelThresh = offlineLlmBusy ? Math.max(moveThresh * 1.5, 10.0) : moveThresh;
+                    if (cancelDiff >= cancelThresh) {
+                        captureGen.incrementAndGet();
+                        capturing = false;
+                        awaitingCacheCheck = true;
+                        recycleCleanFrame();
+                        scrollDetector.markMovedWhileBusy(thumb, now);
+                        lastCleanThumb = thumb;
+                        mainHandler.post(() -> {
+                            if (fabView != null) fabView.setBusy(false);
+                            hideOverlayFast();
+                        });
+                    }
                 }
                 scheduleNextPoll(POLL_INTERVAL_MS);
                 return;
@@ -709,6 +717,7 @@ public final class OverlayService extends Service {
     private void startAutoCaptureOnWorker(byte[] settledThumb) {
         if (capturing) return;
         capturing = true;
+        currentJobManual = false;
         final int gen = captureGen.incrementAndGet();
         final String scopeKey = currentScopeKey();
 
@@ -741,6 +750,7 @@ public final class OverlayService extends Service {
     private void triggerManualTranslate() {
         if (capturing) return;
         capturing = true;
+        currentJobManual = true;
         final int gen = captureGen.incrementAndGet();
         final String scopeKey = currentScopeKey();
 
@@ -1030,11 +1040,17 @@ public final class OverlayService extends Service {
                 boolean useLlm = !AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId)
                         && OfflineModelManager.isDownloaded(this, modelId);
                 if (useLlm) {
-                    LocalLlmTranslator.TranslationResult llmRes = localLlmTranslator.translateBlocks(
-                            ocrBlocks, modelId, backendPref, targetLang, mlKitTranslator,
-                            status -> mainHandler.post(() ->
-                                    Toast.makeText(OverlayService.this, status, Toast.LENGTH_LONG).show())
-                    );
+                    offlineLlmBusy = true;
+                    LocalLlmTranslator.TranslationResult llmRes;
+                    try {
+                        llmRes = localLlmTranslator.translateBlocks(
+                                ocrBlocks, modelId, backendPref, targetLang, mlKitTranslator,
+                                status -> mainHandler.post(() ->
+                                        Toast.makeText(OverlayService.this, status, Toast.LENGTH_SHORT).show())
+                        );
+                    } finally {
+                        offlineLlmBusy = false;
+                    }
                     long elapsed = System.currentTimeMillis() - startMs;
                     res = new VisionClient.Result(llmRes.blocks, elapsed, 0, modelId);
                     engineLabel = llmRes.label;
@@ -1097,10 +1113,23 @@ public final class OverlayService extends Service {
                 }
             });
         } finally {
+            offlineLlmBusy = false;
             if (bmp != null && !bmp.isRecycled()) {
                 bmp.recycle();
             }
         }
+    }
+
+    /** Computes luminance MAD over only the upper 72% of the frame so bottom-screen Toasts do not cancel LLM jobs. */
+    private static double upperMeanAbsDiff(byte[] a, byte[] b) {
+        int rows = Math.max(1, (ScrollDetector.THUMB_H * 72) / 100);
+        int limit = Math.min(Math.min(a.length, b.length), rows * ScrollDetector.THUMB_W);
+        if (limit <= 0) return 0.0;
+        long sum = 0L;
+        for (int i = 0; i < limit; i++) {
+            sum += Math.abs((a[i] & 0xFF) - (b[i] & 0xFF));
+        }
+        return sum / (double) limit;
     }
 
     private static List<MangaBlock> sampleColorsForBlocks(final Bitmap bmp, List<MangaBlock> blocks) {
