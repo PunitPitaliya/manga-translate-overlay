@@ -77,7 +77,7 @@ public final class MainActivity extends Activity {
             // Middle East, Africa & Others (7)
             "Arabic", "Persian", "Hebrew", "Swahili", "Georgian", "Icelandic", "Welsh"
     };
-    private static final String[] QUALITIES = {"1024px (Fast)", "1280px (Balanced)", "1600px (Sharp)"};
+    private static final String[] QUALITIES = {"1024px Fast", "1280px Std", "1600px Sharp"};
     private static final int[] QUALITY_VALS = {1024, 1280, 1600};
     private static final String[] SETTLE_LABELS = {"Turbo (0.25s)", "Fast (0.5s)", "Balanced (0.9s)", "Token-saver (1.5s)"};
     private static final int[] SETTLE_VALS = {250, 500, 900, 1500};
@@ -104,9 +104,14 @@ public final class MainActivity extends Activity {
             "Auto (GPU if supported → CPU fallback)",
             "CPU Only (multi-core)"
     };
-    private static final String[] FONT_FAMILY_LABELS = {"Sans-Serif", "Serif / Book", "Condensed (Manga)", "Monospace"};
+    private static final String[] FONT_FAMILY_LABELS = {
+            "Sans-Serif", "Serif / Book", "Condensed (Manga)", "Monospace",
+            "Medium (Clean)", "Casual (Comic)", "Cursive (Notes)", "Light (Narration)"
+    };
     private static final String[] TEXT_STYLE_LABELS = {"Regular", "Bold", "Italic", "Bold Italic"};
     private static final String[] CORNER_STYLE_LABELS = {"Auto (by shape)", "Pill / Oval", "Soft Rounded", "Sharp Box"};
+    private static final String[] TEXT_ALIGN_LABELS = {"Center", "Left", "Right"};
+    private static final String[] LINE_SPACING_LABELS = {"Tight", "Normal", "Airy"};
 
     private static final int ACCENT_VISION = 0xFFFB542B;
     private static final int ACCENT_NOKEY = 0xFF0E9F6E;
@@ -167,14 +172,19 @@ public final class MainActivity extends Activity {
     private Spinner spFontFamily;
     private Spinner spTextStyle;
     private Spinner spCornerStyle;
+    private Spinner spTextAlign;
+    private Spinner spLineSpacing;
     private CheckBox cbMatchOrigSize;
+    private CheckBox cbAllCaps;
+    private CheckBox cbTextOutline;
 
     // Shared fields
     private Spinner spTarget;
     private Spinner spQuality;
     private Spinner spSettle;
     private Spinner spSens;
-    private final Map<String, CheckBox> langChecks = new LinkedHashMap<>();
+    private final Map<String, Boolean> selectedSourceLangs = new LinkedHashMap<>();
+    private TextView tvSelectedLangsSummary;
     private CheckBox cbDark;
     private CheckBox cbAutoScroll;
     private TextView tvPermOverlayBadge;
@@ -577,7 +587,7 @@ public final class MainActivity extends Activity {
         titleLine.addView(title);
 
         TextView verChip = new TextView(this);
-        verChip.setText("v2.3.1");
+        verChip.setText("v2.4");
         verChip.setTextColor(pal.textSecondary);
         verChip.setTextSize(10f);
         verChip.setTypeface(Typeface.DEFAULT_BOLD);
@@ -786,7 +796,7 @@ public final class MainActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        // Card 2: Languages
+        // Card 2: Languages (compact preset chips + multi-select dialog + side-by-side spinners)
         LinearLayout langCard = card(root);
         sectionEyebrow(langCard, "Languages");
         heading(langCard, "Source & Target Languages");
@@ -798,56 +808,88 @@ public final class MainActivity extends Activity {
         presetRowLp.bottomMargin = dp(8);
 
         Button btnJpOnly = makeMiniChip("JP Only");
-        btnJpOnly.setPadding(dp(6), 0, dp(6), 0);
+        btnJpOnly.setPadding(dp(4), 0, dp(4), 0);
         btnJpOnly.setOnClickListener(v -> {
             for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
-                CheckBox cb = langChecks.get(sl.code);
-                if (cb != null) cb.setChecked("ja".equals(sl.code));
+                selectedSourceLangs.put(sl.code, "ja".equals(sl.code));
             }
+            updateSelectedLangsSummary();
+            saveValues();
         });
-        Button btnEastAsian = makeMiniChip("East Asian (4)");
-        btnEastAsian.setPadding(dp(6), 0, dp(6), 0);
+        Button btnEastAsian = makeMiniChip("East Asian");
+        btnEastAsian.setPadding(dp(4), 0, dp(4), 0);
         btnEastAsian.setOnClickListener(v -> {
             for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
-                CheckBox cb = langChecks.get(sl.code);
-                if (cb != null) cb.setChecked(sl.defaultEnabled);
+                selectedSourceLangs.put(sl.code, sl.defaultEnabled);
             }
+            updateSelectedLangsSummary();
+            saveValues();
         });
         Button btnAllLangs = makeMiniChip("All (30)");
-        btnAllLangs.setPadding(dp(6), 0, dp(6), 0);
+        btnAllLangs.setPadding(dp(4), 0, dp(4), 0);
         btnAllLangs.setOnClickListener(v -> {
-            for (CheckBox cb : langChecks.values()) cb.setChecked(true);
+            for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
+                selectedSourceLangs.put(sl.code, true);
+            }
+            updateSelectedLangsSummary();
+            saveValues();
         });
-        LinearLayout.LayoutParams chipLp0 = new LinearLayout.LayoutParams(0, dp(36), 0.9f);
-        chipLp0.rightMargin = dp(6);
-        LinearLayout.LayoutParams chipLp1 = new LinearLayout.LayoutParams(0, dp(36), 1.3f);
-        chipLp1.rightMargin = dp(6);
+        Button btnPickLangs = makeMiniChip("Pick…");
+        btnPickLangs.setPadding(dp(4), 0, dp(4), 0);
+        btnPickLangs.setTextColor(ACCENT_VISION);
+        btnPickLangs.setOnClickListener(v -> showSourceLangPickerDialog());
+
+        LinearLayout.LayoutParams chipLp0 = new LinearLayout.LayoutParams(0, dp(34), 0.9f);
+        chipLp0.rightMargin = dp(5);
+        LinearLayout.LayoutParams chipLp1 = new LinearLayout.LayoutParams(0, dp(34), 1.15f);
+        chipLp1.rightMargin = dp(5);
+        LinearLayout.LayoutParams chipLp2 = new LinearLayout.LayoutParams(0, dp(34), 0.9f);
+        chipLp2.rightMargin = dp(5);
         presets.addView(btnJpOnly, chipLp0);
         presets.addView(btnEastAsian, chipLp1);
-        presets.addView(btnAllLangs, new LinearLayout.LayoutParams(0, dp(36), 0.9f));
+        presets.addView(btnAllLangs, chipLp2);
+        presets.addView(btnPickLangs, new LinearLayout.LayoutParams(0, dp(34), 0.85f));
         langCard.addView(presets, presetRowLp);
 
-        langChecks.clear();
-        AppPrefs.SourceLang[] allLangs = AppPrefs.SOURCE_LANGS;
-        for (int r = 0; r < allLangs.length; r += 3) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            for (int c = 0; c < 3 && (r + c) < allLangs.length; c++) {
-                AppPrefs.SourceLang sl = allLangs[r + c];
-                CheckBox cb = makeCheck(sl.label);
-                cb.setTextSize(11.5f);
-                langChecks.put(sl.code, cb);
-                row.addView(cb, new LinearLayout.LayoutParams(0, dp(40), 1f));
-            }
-            langCard.addView(row);
-        }
+        LinearLayout summaryRow = new LinearLayout(this);
+        summaryRow.setOrientation(LinearLayout.HORIZONTAL);
+        summaryRow.setGravity(Gravity.CENTER_VERTICAL);
+        summaryRow.setBackground(roundBox(pal.inputBg, pal.inputBorder, 12));
+        summaryRow.setPadding(dp(12), dp(9), dp(12), dp(9));
+        summaryRow.setOnClickListener(v -> showSourceLangPickerDialog());
 
-        label(langCard, "Translate into");
-        spTarget = styledSpinner(langCard, TARGET_LANGS);
+        tvSelectedLangsSummary = new TextView(this);
+        tvSelectedLangsSummary.setText("Active: Japanese, Korean, ZH-Simpl., ZH-Trad.");
+        tvSelectedLangsSummary.setTextColor(pal.textPrimary);
+        tvSelectedLangsSummary.setTextSize(12f);
+        tvSelectedLangsSummary.setMaxLines(2);
+        summaryRow.addView(tvSelectedLangsSummary, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        label(langCard, "Capture sharpness (lower = faster)");
-        spQuality = styledSpinner(langCard, QUALITIES);
+        TextView editChevron = new TextView(this);
+        editChevron.setText("▾");
+        editChevron.setTextColor(pal.textSecondary);
+        editChevron.setTextSize(14f);
+        LinearLayout.LayoutParams ecLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ecLp.leftMargin = dp(8);
+        summaryRow.addView(editChevron, ecLp);
+        langCard.addView(summaryRow);
+
+        LinearLayout tgtQualRow = new LinearLayout(this);
+        tgtQualRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout tgtCol = new LinearLayout(this);
+        tgtCol.setOrientation(LinearLayout.VERTICAL);
+        label(tgtCol, "Translate into");
+        spTarget = styledSpinner(tgtCol, TARGET_LANGS);
+        LinearLayout qualCol = new LinearLayout(this);
+        qualCol.setOrientation(LinearLayout.VERTICAL);
+        label(qualCol, "Sharpness");
+        spQuality = styledSpinner(qualCol, QUALITIES);
+        LinearLayout.LayoutParams tqLeft = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tqLeft.rightMargin = dp(6);
+        tgtQualRow.addView(tgtCol, tqLeft);
+        tgtQualRow.addView(qualCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        langCard.addView(tgtQualRow);
 
         // Card 3: Auto-Translate & Scroll
         LinearLayout autoCard = card(root);
@@ -863,7 +905,7 @@ public final class MainActivity extends Activity {
         spSens = styledSpinner(autoCard, SENS_LABELS);
 
         TextView autoHint = new TextView(this);
-        autoHint.setText("Only translates once scrolling stops. Caches the past 60 pages in RAM for instant scroll-back across all 3 modes.");
+        autoHint.setText("Only translates once scrolling stops. Caches 60 pages + remembers the last 100 offline bubbles in RAM so scrolling back up is instant even on webtoons.");
         autoHint.setTextColor(pal.textSecondary);
         autoHint.setTextSize(11.5f);
         autoHint.setLineSpacing(dp(1.5f), 1.05f);
@@ -1000,7 +1042,11 @@ public final class MainActivity extends Activity {
             spFontFamily.setSelection(BubbleStyle.FONT_SANS);
             spTextStyle.setSelection(BubbleStyle.STYLE_BOLD);
             spCornerStyle.setSelection(BubbleStyle.CORNER_AUTO);
+            spTextAlign.setSelection(BubbleStyle.ALIGN_CENTER);
+            spLineSpacing.setSelection(BubbleStyle.SPACING_NORMAL);
             cbMatchOrigSize.setChecked(true);
+            cbAllCaps.setChecked(false);
+            cbTextOutline.setChecked(false);
             refreshStylePreview();
             saveSettingsValues();
         });
@@ -1012,7 +1058,7 @@ public final class MainActivity extends Activity {
 
         stylePreview = new StylePreviewView(this);
         LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(138));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(146));
         prevLp.bottomMargin = dp(8);
         styleCard.addView(stylePreview, prevLp);
 
@@ -1026,7 +1072,7 @@ public final class MainActivity extends Activity {
         fontRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout famCol = new LinearLayout(this);
         famCol.setOrientation(LinearLayout.VERTICAL);
-        label(famCol, "Font");
+        label(famCol, "Font (8 built-in)");
         spFontFamily = styledSpinner(famCol, FONT_FAMILY_LABELS);
         LinearLayout wtCol = new LinearLayout(this);
         wtCol.setOrientation(LinearLayout.VERTICAL);
@@ -1041,10 +1087,38 @@ public final class MainActivity extends Activity {
         label(styleCard, "Box corners");
         spCornerStyle = styledSpinner(styleCard, CORNER_STYLE_LABELS);
 
+        LinearLayout fmtRow = new LinearLayout(this);
+        fmtRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout alignCol = new LinearLayout(this);
+        alignCol.setOrientation(LinearLayout.VERTICAL);
+        label(alignCol, "Text align");
+        spTextAlign = styledSpinner(alignCol, TEXT_ALIGN_LABELS);
+        LinearLayout spCol = new LinearLayout(this);
+        spCol.setOrientation(LinearLayout.VERTICAL);
+        label(spCol, "Line spacing");
+        spLineSpacing = styledSpinner(spCol, LINE_SPACING_LABELS);
+        LinearLayout.LayoutParams fmtLeft = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        fmtLeft.rightMargin = dp(6);
+        fmtRow.addView(alignCol, fmtLeft);
+        fmtRow.addView(spCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        styleCard.addView(fmtRow);
+
+        cbAllCaps = makeCheck("ALL CAPS (classic comic lettering)");
+        LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        acLp.topMargin = dp(8);
+        styleCard.addView(cbAllCaps, acLp);
+
+        cbTextOutline = makeCheck("Text outline (crisp contrasting border)");
+        LinearLayout.LayoutParams toLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toLp.topMargin = dp(2);
+        styleCard.addView(cbTextOutline, toLp);
+
         cbMatchOrigSize = makeCheck("Match original text size (keeps bubbles consistent)");
         LinearLayout.LayoutParams moLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        moLp.topMargin = dp(8);
+        moLp.topMargin = dp(2);
         styleCard.addView(cbMatchOrigSize, moLp);
 
         cbDark = makeCheck("Dark speech bubbles (AMOLED / night reading)");
@@ -1074,6 +1148,16 @@ public final class MainActivity extends Activity {
         spFontFamily.setOnItemSelectedListener(previewSpin);
         spTextStyle.setOnItemSelectedListener(previewSpin);
         spCornerStyle.setOnItemSelectedListener(previewSpin);
+        spTextAlign.setOnItemSelectedListener(previewSpin);
+        spLineSpacing.setOnItemSelectedListener(previewSpin);
+        cbAllCaps.setOnCheckedChangeListener((b, c) -> {
+            refreshStylePreview();
+            if (!bindingSettings) saveSettingsValues();
+        });
+        cbTextOutline.setOnCheckedChangeListener((b, c) -> {
+            refreshStylePreview();
+            if (!bindingSettings) saveSettingsValues();
+        });
         cbMatchOrigSize.setOnCheckedChangeListener((b, c) -> {
             refreshStylePreview();
             if (!bindingSettings) saveSettingsValues();
@@ -1114,7 +1198,7 @@ public final class MainActivity extends Activity {
                         + "• Hy-MT2 1.8B translation model by Tencent & litert-community (Apache 2.0)\n"
                         + "• Google ML Kit Text Recognition v2 (Latin, Japanese, Korean, Chinese, Devanagari) & On-Device Translation (Google ML Kit Terms of Service)\n"
                         + "  Note: ML Kit Translate fallback does not support Malayalam, Punjabi, Odia, or Nepali.\n\n"
-                        + "Manga Translate Overlay v2.3.1\n"
+                        + "Manga Translate Overlay v2.4.0\n"
                         + "No tracking or advertising SDKs bundled."));
 
         LinearLayout.LayoutParams lLp1 = new LinearLayout.LayoutParams(0, dp(36), 1f);
@@ -1465,6 +1549,60 @@ public final class MainActivity extends Activity {
         return sb;
     }
 
+    private void updateSelectedLangsSummary() {
+        if (tvSelectedLangsSummary == null) return;
+        List<String> labels = new ArrayList<>();
+        for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
+            if (Boolean.TRUE.equals(selectedSourceLangs.get(sl.code))) {
+                labels.add(sl.label);
+            }
+        }
+        if (labels.isEmpty()) {
+            tvSelectedLangsSummary.setText("Active (1): Japanese");
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("Active (").append(labels.size()).append("): ");
+        int shown = Math.min(5, labels.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(labels.get(i));
+        }
+        if (labels.size() > shown) {
+            sb.append(" +").append(labels.size() - shown).append(" more");
+        }
+        tvSelectedLangsSummary.setText(sb.toString());
+    }
+
+    private void showSourceLangPickerDialog() {
+        AppPrefs.SourceLang[] all = AppPrefs.SOURCE_LANGS;
+        String[] names = new String[all.length];
+        boolean[] checked = new boolean[all.length];
+        for (int i = 0; i < all.length; i++) {
+            names[i] = all[i].label;
+            checked[i] = Boolean.TRUE.equals(selectedSourceLangs.get(all[i].code));
+        }
+        new AlertDialog.Builder(this, pal.isNight ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
+                .setTitle("Select Source Languages (30)")
+                .setMultiChoiceItems(names, checked, (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Apply", (dialog, which) -> {
+                    boolean any = false;
+                    for (int i = 0; i < all.length; i++) {
+                        selectedSourceLangs.put(all[i].code, checked[i]);
+                        if (checked[i]) any = true;
+                    }
+                    if (!any) {
+                        selectedSourceLangs.put("ja", true);
+                        Toast.makeText(this, "At least one language required — enabled Japanese.", Toast.LENGTH_SHORT).show();
+                    }
+                    updateSelectedLangsSummary();
+                    saveValues();
+                })
+                .show();
+    }
+
     private BubbleStyle currentBubbleStyle() {
         int boxPct = 75 + (sbBoxSize != null ? sbBoxSize.getProgress() : 25);
         int textPct = 70 + (sbTextSize != null ? sbTextSize.getProgress() : 30);
@@ -1472,7 +1610,12 @@ public final class MainActivity extends Activity {
         int sty = spTextStyle != null ? Math.max(0, spTextStyle.getSelectedItemPosition()) : BubbleStyle.STYLE_BOLD;
         int corner = spCornerStyle != null ? Math.max(0, spCornerStyle.getSelectedItemPosition()) : BubbleStyle.CORNER_AUTO;
         boolean matchOrig = cbMatchOrigSize == null || cbMatchOrigSize.isChecked();
-        return new BubbleStyle(boxPct / 100f, textPct / 100f, fam, sty, corner, matchOrig);
+        boolean allCaps = cbAllCaps != null && cbAllCaps.isChecked();
+        boolean outline = cbTextOutline != null && cbTextOutline.isChecked();
+        int align = spTextAlign != null ? Math.max(0, spTextAlign.getSelectedItemPosition()) : BubbleStyle.ALIGN_CENTER;
+        int spacing = spLineSpacing != null ? Math.max(0, spLineSpacing.getSelectedItemPosition()) : BubbleStyle.SPACING_NORMAL;
+        return new BubbleStyle(boxPct / 100f, textPct / 100f, fam, sty, corner, matchOrig,
+                allCaps, outline, align, spacing);
     }
 
     private void refreshStylePreview() {
@@ -1494,6 +1637,10 @@ public final class MainActivity extends Activity {
             if (spFontFamily != null) spFontFamily.setSelection(st.fontFamily);
             if (spTextStyle != null) spTextStyle.setSelection(st.textStyle);
             if (spCornerStyle != null) spCornerStyle.setSelection(st.cornerStyle);
+            if (spTextAlign != null) spTextAlign.setSelection(st.textAlign);
+            if (spLineSpacing != null) spLineSpacing.setSelection(st.lineSpacingMode);
+            if (cbAllCaps != null) cbAllCaps.setChecked(st.allCaps);
+            if (cbTextOutline != null) cbTextOutline.setChecked(st.textOutline);
             if (cbMatchOrigSize != null) cbMatchOrigSize.setChecked(st.matchOrigSize);
             if (cbDark != null) cbDark.setChecked(prefs.isDarkBubbles());
             refreshStylePreview();
@@ -1530,10 +1677,9 @@ public final class MainActivity extends Activity {
         spOfflineBackend.setSelection(AppPrefs.BACKEND_CPU.equals(prefs.getOfflineBackend()) ? 1 : 0);
         if (cbInstantPreview != null) cbInstantPreview.setChecked(prefs.isInstantPreviewEnabled());
 
-        Map<String, Boolean> states = prefs.getSourceLangStates();
-        for (Map.Entry<String, CheckBox> entry : langChecks.entrySet()) {
-            entry.getValue().setChecked(Boolean.TRUE.equals(states.get(entry.getKey())));
-        }
+        selectedSourceLangs.clear();
+        selectedSourceLangs.putAll(prefs.getSourceLangStates());
+        updateSelectedLangsSummary();
         cbAutoScroll.setChecked(prefs.isAutoScrollEnabled());
 
         String tgt = prefs.getTargetLang();
@@ -1580,15 +1726,15 @@ public final class MainActivity extends Activity {
         int sens = SENS_VALS[Math.max(0, spSens.getSelectedItemPosition())];
         Map<String, Boolean> selected = new LinkedHashMap<>();
         boolean anyChecked = false;
-        for (Map.Entry<String, CheckBox> entry : langChecks.entrySet()) {
-            boolean checked = entry.getValue().isChecked();
+        for (AppPrefs.SourceLang sl : AppPrefs.SOURCE_LANGS) {
+            boolean checked = Boolean.TRUE.equals(selectedSourceLangs.get(sl.code));
             if (checked) anyChecked = true;
-            selected.put(entry.getKey(), checked);
+            selected.put(sl.code, checked);
         }
         if (!anyChecked) {
             selected.put("ja", true);
-            CheckBox jaCb = langChecks.get("ja");
-            if (jaCb != null) jaCb.setChecked(true);
+            selectedSourceLangs.put("ja", true);
+            updateSelectedLangsSummary();
             Toast.makeText(this, "At least one language required — enabled Japanese.", Toast.LENGTH_SHORT).show();
         }
         prefs.saveConfig(selectedMode, offlineModel, offlineBackend,

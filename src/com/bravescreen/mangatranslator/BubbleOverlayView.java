@@ -40,13 +40,15 @@ public final class BubbleOverlayView extends View {
         final StaticLayout layout;
         final float textX;
         final float textY;
+        final boolean isOrig;
 
-        RenderedBubble(MangaBlock block, RectF rect, StaticLayout layout, float textX, float textY) {
+        RenderedBubble(MangaBlock block, RectF rect, StaticLayout layout, float textX, float textY, boolean isOrig) {
             this.block = block;
             this.rect = rect;
             this.layout = layout;
             this.textX = textX;
             this.textY = textY;
+            this.isOrig = isOrig;
         }
     }
 
@@ -277,7 +279,9 @@ public final class BubbleOverlayView extends View {
 
             RectF rect = new RectF(left, top, right, bottom);
             boolean useOrig = showAllOriginal || peekingIndices.contains(idx);
-            String label = useOrig && !b.orig.isEmpty() ? b.orig : b.text;
+            String rawLabel = useOrig && !b.orig.isEmpty() ? b.orig : b.text;
+            boolean isOrigShown = useOrig && !b.orig.isEmpty();
+            String label = style.applyTextFormat(rawLabel, isOrigShown);
             int innerW = Math.max(18, Math.round(rect.width() - pad * 2));
             int innerH = Math.max(14, Math.round(rect.height() - pad * 2));
             float maxSp = style.maxFontSp(b.orig, baseW / density, baseH / density, pageMedianSp);
@@ -286,7 +290,7 @@ public final class BubbleOverlayView extends View {
             StaticLayout layout = fitTextLayout(label, innerW, innerH, minSp, maxSp);
             float textY = rect.top + (rect.height() - layout.getHeight()) / 2f;
             float textX = rect.left + pad;
-            rendered.add(new RenderedBubble(b, rect, layout, textX, textY));
+            rendered.add(new RenderedBubble(b, rect, layout, textX, textY, isOrigShown));
         }
     }
 
@@ -296,14 +300,16 @@ public final class BubbleOverlayView extends View {
     private StaticLayout fitTextLayout(String text, int maxW, int maxH, float minSp, float maxSp) {
         float lo = sp(Math.min(minSp, maxSp));
         float hi = sp(Math.max(minSp, maxSp));
+        Layout.Alignment align = StylePreviewView.resolveAlignment(style);
+        float spacingMult = style.lineSpacingMultiplier();
         StaticLayout best = null;
         for (int iter = 0; iter < 8; iter++) {
             float mid = (lo + hi) / 2f;
             textPaint.setTextSize(mid);
             StaticLayout candidate = StaticLayout.Builder
                     .obtain(text, 0, text.length(), textPaint, maxW)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setLineSpacing(0f, 1.05f)
+                    .setAlignment(align)
+                    .setLineSpacing(0f, spacingMult)
                     .setIncludePad(false)
                     .build();
             if (candidate.getHeight() <= maxH) {
@@ -317,8 +323,8 @@ public final class BubbleOverlayView extends View {
         textPaint.setTextSize(sp(Math.min(minSp, maxSp)));
         return StaticLayout.Builder
                 .obtain(text, 0, text.length(), textPaint, maxW)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setLineSpacing(0f, 1.02f)
+                .setAlignment(align)
+                .setLineSpacing(0f, Math.min(spacingMult, 1.04f))
                 .setIncludePad(false)
                 .build();
     }
@@ -378,15 +384,12 @@ public final class BubbleOverlayView extends View {
                 canvas.drawRoundRect(box, rad, rad, strokePaint);
             }
 
-            // Re-render text color cleanly for this bubble.
-            textPaint.setTextSize(rb.layout.getPaint().getTextSize());
-            int prevColor = rb.layout.getPaint().getColor();
-            rb.layout.getPaint().setColor(textPaint.getColor());
-            canvas.save();
-            canvas.translate(rb.textX, rb.textY);
-            rb.layout.draw(canvas);
-            canvas.restore();
-            rb.layout.getPaint().setColor(prevColor);
+            // Render crisp contrasting outline (if enabled on translated text) + filled ink.
+            int fillInk = textPaint.getColor();
+            float outlinePx = Math.max(dp(1.6f), Math.min(dp(3.4f), rb.layout.getPaint().getTextSize() * 0.16f));
+            StylePreviewView.drawFormattedLayout(
+                    canvas, rb.layout, rb.textX, rb.textY,
+                    fillInk, style.textOutline && !rb.isOrig, outlinePx);
 
             // Show subtle language chip when peeking original text (dynamic width for ZH-CN / ZH-TW).
             if ((showAllOriginal || peekingIndices.contains(i)) && !mb.lang.isEmpty()) {

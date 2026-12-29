@@ -2,14 +2,14 @@
 
 Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) that translates **manga, manhwa, manhua, webtoons, and global comics** directly on top of **Brave**, Mihon, Webtoon, Chrome, X, or any other Android app.
 
-## Direct Download (`v2.3.1`)
+## Direct Download (`v2.4.0`)
 
-- **Android 14/15 APK (`arm64-v8a`, `58,743,464` bytes):**
+- **Android 14/15 APK (`arm64-v8a`, `58,743,442` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.apk
-  SHA-256: `27c58f2240e4aa02609ac85be9f219074cc17d694dc84486135fec1ac4008aa2`
-- **Google Play Store Bundle (`.aab`, `29,282,787` bytes):**
+  SHA-256: `8fa18720e9271d309608aaa1b291c29341ad3cc8901df47d9bc569a4f68630dd`
+- **Google Play Store Bundle (`.aab`, `29,285,944` bytes):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/manga-translate-overlay.aab
-  SHA-256: `3160251020b06b5eb2c6872a151cece36f44d07c58aad2275630352a955e6fb0`
+  SHA-256: `050dee4f248a545b366ceda24539827b395516ef598cf4f1e113216c68e0296f`
 - **Privacy Policy (for Play Console listing):**
   [PRIVACY_POLICY.md](PRIVACY_POLICY.md)
 - **Brave Extension CRX3 (`1.102+` / Nightly):**
@@ -17,9 +17,19 @@ Native Android floating overlay (`minSdk 26`, **`targetSdk 35`**, `arm64-v8a`) t
 - **Brave Extension ZIP (unpacked):**
   https://raw.githubusercontent.com/PunitPitaliya/manga-translate-overlay/main/downloads/brave-screen-translator.zip
 
-Installs right over `v1.0.0–v2.3.0` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
+Installs right over `v1.0.0–v2.3.1` using the same signing key (`29af0e93...e97b2`), preserving your downloaded models, API key, and settings.
 
-## What's New in `v2.3.1`
+## What's New in `v2.4.0`
+- **Compact Language Selection (~66% shorter):** replaces the tall 10×3 checkbox grid with a single 4-chip preset row (`JP Only`, `East Asian`, `All (30)`, **`Pick…`**), a clickable active-languages summary pill opening a 30-language multi-select dialog, and side-by-side **`Translate into`** & **`Sharpness`** dropdowns.
+- **100-Bubble Offline Text Memory (`TextTranslationCache`):** RAM-only LRU cache (scoped by mode, target language, model, and source script; normalized via `OfflineTextParser.normalizeOcrText`) that remembers your last 100 translated bubbles—well beyond 20—so scrolling back up on continuous webtoons restores bubbles instantaneously with zero LLM re-inference (even when bubbles shift vertically). Clears when the overlay stops to keep `PRIVACY_POLICY.md` 100% accurate.
+- **More Text Formats (in `⚙ Settings → Appearance`):**
+  - **8 built-in Android fonts** (zero APK bloat): `Sans-Serif`, `Serif / Book`, `Condensed (Manga)`, `Monospace`, `Medium (Clean)`, `Casual (Comic)`, `Cursive (Notes)`, and `Light (Narration)`
+  - **`Text align`:** `Center`, `Left`, `Right`
+  - **`Line spacing`:** `Tight` (`0.95×`), `Normal` (`1.05×`), `Airy` (`1.22×`)
+  - **`ALL CAPS`** toggle (transforms translated comic lettering only; raw original peek stays untouched)
+  - **`Text outline`** toggle (crisp contrasting stroke rendered identically in Live Preview and live overlay)
+
+## Previous Highlights (`v2.3.1`)
 - **Dedicated `⚙ Settings` screen:** replaces the top-right Light/Night pill on the main screen with **`⚙ Settings`**, giving the home screen a cleaner layout while grouping:
   - **Light Mode & Dark Mode** live switcher tabs
   - **Appearance (`Box & Text Style` with Live Preview)** — saves every change immediately
@@ -103,4 +113,4 @@ chmod +x build.sh
 KEYSTORE_PASS=yourpass ./build.sh
 ```
 
-Runs all **7 pure-JVM test suites** (`MangaJsonParserTest`, `ScrollDetectorTest`, `PageCacheTest`, `ColorSamplerTest`, `OfflineTextParserTest`, `FreeTranslateBatcherTest`, `ThemePaletteTest`) before building both `dist/manga-translate-overlay.apk` and `dist/manga-translate-overlay.aab`.
+Runs all **9 pure-JVM test suites** (`MangaJsonParserTest`, `ScrollDetectorTest`, `PageCacheTest`, `ColorSamplerTest`, `OfflineTextParserTest`, `TextTranslationCacheTest`, `FreeTranslateBatcherTest`, `ThemePaletteTest`, `BubbleStyleTest`) before building both `dist/manga-translate-overlay.apk` and `dist/manga-translate-overlay.aab`.

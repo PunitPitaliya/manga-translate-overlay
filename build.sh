@@ -14,7 +14,7 @@ echo "==> 1. Cleaning build outputs"
 rm -rf "$BUILD/test-classes" "$DIST"
 mkdir -p "$BUILD/test-classes" "$DIST"
 
-echo "==> 2. Running pure-JVM unit tests (8 suites)"
+echo "==> 2. Running pure-JVM unit tests (9 suites)"
 javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaBlock.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/MangaJsonParser.java" \
@@ -22,6 +22,7 @@ javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/src/com/bravescreen/mangatranslator/PageCache.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/ColorSampler.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/OfflineTextParser.java" \
+  "$ROOT/src/com/bravescreen/mangatranslator/TextTranslationCache.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/FreeTranslateBatcher.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/ThemePalette.java" \
   "$ROOT/src/com/bravescreen/mangatranslator/BubbleStyle.java" \
@@ -30,6 +31,7 @@ javac -encoding UTF-8 -d "$BUILD/test-classes" \
   "$ROOT/tests/PageCacheTest.java" \
   "$ROOT/tests/ColorSamplerTest.java" \
   "$ROOT/tests/OfflineTextParserTest.java" \
+  "$ROOT/tests/TextTranslationCacheTest.java" \
   "$ROOT/tests/FreeTranslateBatcherTest.java" \
   "$ROOT/tests/ThemePaletteTest.java" \
   "$ROOT/tests/BubbleStyleTest.java"
@@ -38,6 +40,7 @@ java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ScrollDetectorTes
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.PageCacheTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ColorSamplerTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.OfflineTextParserTest
+java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.TextTranslationCacheTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.FreeTranslateBatcherTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.ThemePaletteTest
 java -cp "$BUILD/test-classes" com.bravescreen.mangatranslator.BubbleStyleTest

@@ -10,6 +10,10 @@ public final class BubbleStyle {
     public static final int FONT_SERIF = 1;
     public static final int FONT_CONDENSED = 2;
     public static final int FONT_MONO = 3;
+    public static final int FONT_MEDIUM = 4;
+    public static final int FONT_CASUAL = 5;
+    public static final int FONT_CURSIVE = 6;
+    public static final int FONT_LIGHT = 7;
 
     public static final int STYLE_NORMAL = 0;
     public static final int STYLE_BOLD = 1;
@@ -21,12 +25,22 @@ public final class BubbleStyle {
     public static final int CORNER_SOFT = 2;
     public static final int CORNER_SHARP = 3;
 
+    public static final int ALIGN_CENTER = 0;
+    public static final int ALIGN_LEFT = 1;
+    public static final int ALIGN_RIGHT = 2;
+
+    public static final int SPACING_TIGHT = 0;
+    public static final int SPACING_NORMAL = 1;
+    public static final int SPACING_AIRY = 2;
+
     public static final float MIN_BOX_SCALE = 0.75f;
     public static final float MAX_BOX_SCALE = 1.35f;
     public static final float MIN_TEXT_SCALE = 0.70f;
     public static final float MAX_TEXT_SCALE = 1.45f;
 
-    public static final BubbleStyle DEFAULT = new BubbleStyle(1.0f, 1.0f, FONT_SANS, STYLE_BOLD, CORNER_AUTO, true);
+    public static final BubbleStyle DEFAULT = new BubbleStyle(
+            1.0f, 1.0f, FONT_SANS, STYLE_BOLD, CORNER_AUTO, true,
+            false, false, ALIGN_CENTER, SPACING_NORMAL);
 
     public final float boxScale;
     public final float textScale;
@@ -34,6 +48,10 @@ public final class BubbleStyle {
     public final int textStyle;
     public final int cornerStyle;
     public final boolean matchOrigSize;
+    public final boolean allCaps;
+    public final boolean textOutline;
+    public final int textAlign;
+    public final int lineSpacingMode;
 
     public BubbleStyle(
             float boxScale,
@@ -43,12 +61,32 @@ public final class BubbleStyle {
             int cornerStyle,
             boolean matchOrigSize
     ) {
+        this(boxScale, textScale, fontFamily, textStyle, cornerStyle, matchOrigSize,
+                false, false, ALIGN_CENTER, SPACING_NORMAL);
+    }
+
+    public BubbleStyle(
+            float boxScale,
+            float textScale,
+            int fontFamily,
+            int textStyle,
+            int cornerStyle,
+            boolean matchOrigSize,
+            boolean allCaps,
+            boolean textOutline,
+            int textAlign,
+            int lineSpacingMode
+    ) {
         this.boxScale = clamp(boxScale, MIN_BOX_SCALE, MAX_BOX_SCALE);
         this.textScale = clamp(textScale, MIN_TEXT_SCALE, MAX_TEXT_SCALE);
-        this.fontFamily = (fontFamily >= 0 && fontFamily <= 3) ? fontFamily : FONT_SANS;
-        this.textStyle = (textStyle >= 0 && textStyle <= 3) ? textStyle : STYLE_BOLD;
-        this.cornerStyle = (cornerStyle >= 0 && cornerStyle <= 3) ? cornerStyle : CORNER_AUTO;
+        this.fontFamily = (fontFamily >= 0 && fontFamily <= FONT_LIGHT) ? fontFamily : FONT_SANS;
+        this.textStyle = (textStyle >= 0 && textStyle <= STYLE_BOLD_ITALIC) ? textStyle : STYLE_BOLD;
+        this.cornerStyle = (cornerStyle >= 0 && cornerStyle <= CORNER_SHARP) ? cornerStyle : CORNER_AUTO;
         this.matchOrigSize = matchOrigSize;
+        this.allCaps = allCaps;
+        this.textOutline = textOutline;
+        this.textAlign = (textAlign >= 0 && textAlign <= ALIGN_RIGHT) ? textAlign : ALIGN_CENTER;
+        this.lineSpacingMode = (lineSpacingMode >= 0 && lineSpacingMode <= SPACING_AIRY) ? lineSpacingMode : SPACING_NORMAL;
     }
 
     public static float clamp(float v, float lo, float hi) {
@@ -139,12 +177,46 @@ public final class BubbleStyle {
         return (vals[n / 2 - 1] + vals[n / 2]) * 0.5f;
     }
 
+    /** Applies ALL CAPS lettering to translated text while leaving raw original text untouched. */
+    public String applyTextFormat(String text, boolean isOriginal) {
+        if (text == null) return "";
+        if (isOriginal || !allCaps) return text;
+        return text.toUpperCase(java.util.Locale.getDefault());
+    }
+
+    /** Line spacing multiplier mapped from compact/normal/airy setting. */
+    public float lineSpacingMultiplier() {
+        switch (lineSpacingMode) {
+            case SPACING_TIGHT: return 0.95f;
+            case SPACING_AIRY: return 1.22f;
+            case SPACING_NORMAL:
+            default: return 1.05f;
+        }
+    }
+
+    /** Picks a crisp white or dark outline stroke color that contrasts with the text fill color. */
+    public static int contrastingOutlineColor(int textColor) {
+        int r = (textColor >> 16) & 0xFF;
+        int g = (textColor >> 8) & 0xFF;
+        int b = textColor & 0xFF;
+        int lum = (r * 77 + g * 150 + b * 29) >> 8;
+        return lum >= 135 ? 0xFF0E1017 : 0xFFFFFFFF;
+    }
+
     public String summaryLabel() {
-        String[] fam = {"Sans", "Serif", "Condensed", "Mono"};
+        String[] fam = {"Sans", "Serif", "Condensed", "Mono", "Medium", "Casual", "Cursive", "Light"};
         String[] sty = {"Regular", "Bold", "Italic", "Bold Italic"};
-        return Math.round(boxScale * 100) + "% box • "
-                + Math.round(textScale * 100) + "% text • "
-                + fam[fontFamily] + " " + sty[textStyle]
-                + (matchOrigSize ? " • Matched" : "");
+        StringBuilder sb = new StringBuilder();
+        sb.append(Math.round(boxScale * 100)).append("% box • ")
+                .append(Math.round(textScale * 100)).append("% text • ")
+                .append(fam[fontFamily]).append(' ').append(sty[textStyle]);
+        if (matchOrigSize) sb.append(" • Matched");
+        if (allCaps) sb.append(" • CAPS");
+        if (textOutline) sb.append(" • Outline");
+        if (textAlign == ALIGN_LEFT) sb.append(" • Left");
+        else if (textAlign == ALIGN_RIGHT) sb.append(" • Right");
+        if (lineSpacingMode == SPACING_TIGHT) sb.append(" • Tight");
+        else if (lineSpacingMode == SPACING_AIRY) sb.append(" • Airy");
+        return sb.toString();
     }
 }

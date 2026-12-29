@@ -111,6 +111,7 @@ public final class OverlayService extends Service {
 
     private ScrollDetector scrollDetector;
     private final PageCache<VisionClient.Result> pageCache = new PageCache<>(PAGE_CACHE_CAPACITY);
+    private final TextTranslationCache textCache = new TextTranslationCache(TextTranslationCache.DEFAULT_CAPACITY);
     private OcrEngine ocrEngine;
     private MlKitTranslator mlKitTranslator;
     private LocalLlmTranslator localLlmTranslator;
@@ -1075,16 +1076,52 @@ public final class OverlayService extends Service {
 
                 boolean useLlm = !AppPrefs.OFFLINE_MLKIT_FAST.equals(modelId)
                         && OfflineModelManager.isDownloaded(this, modelId);
-                if (useLlm) {
-                    // Stage 1 (Dual-Pass): if ML Kit packs are installed, flash instant readable bubbles (~150ms)
-                    // while Qwen3 / Hy-MT2 refines them into natural comic dialogue right behind it!
-                    if (prefs.isInstantPreviewEnabled() && !coloredOcr.isEmpty()) {
+                String textScopeKey = mode + "|" + targetLang + "|" + (useLlm ? modelId : AppPrefs.OFFLINE_MLKIT_FAST);
+
+                int totalOcr = coloredOcr.size();
+                MangaBlock[] merged = new MangaBlock[totalOcr];
+                List<MangaBlock> misses = new ArrayList<>();
+                List<Integer> missIndices = new ArrayList<>();
+                int cacheHits = 0;
+                for (int i = 0; i < totalOcr; i++) {
+                    MangaBlock b = coloredOcr.get(i);
+                    String cached = textCache.get(textScopeKey, b.lang, b.orig);
+                    if (cached != null && !cached.isEmpty()) {
+                        merged[i] = new MangaBlock(
+                                b.yMin, b.xMin, b.yMax, b.xMax,
+                                b.orig, cached, b.lang, b.shape, b.bgColor, b.textColor);
+                        cacheHits++;
+                    } else {
+                        misses.add(b);
+                        missIndices.add(i);
+                    }
+                }
+
+                if (totalOcr == 0) {
+                    long elapsed = System.currentTimeMillis() - startMs;
+                    res = new VisionClient.Result(new ArrayList<>(), elapsed, 0, useLlm ? modelId : "mlkit-fast");
+                    engineLabel = useLlm ? "Offline AI" : "Offline ML Kit";
+                } else if (misses.isEmpty()) {
+                    List<MangaBlock> hitBlocks = new ArrayList<>(totalOcr);
+                    for (MangaBlock m : merged) if (m != null) hitBlocks.add(m);
+                    long elapsed = System.currentTimeMillis() - startMs;
+                    res = new VisionClient.Result(hitBlocks, elapsed, 0, useLlm ? modelId : "mlkit-fast");
+                    engineLabel = "Instant text cache (" + textCache.size() + " mem)";
+                } else if (useLlm) {
+                    // Stage 1 (Dual-Pass): preview ONLY uncached misses merged with instant cached hits.
+                    // Never write Stage 1 previews into textCache.
+                    if (prefs.isInstantPreviewEnabled()) {
                         try {
-                            List<MangaBlock> fastBlocks = mlKitTranslator.translateBlocks(coloredOcr, targetLang);
-                            if (gen == captureGen.get() && !fastBlocks.isEmpty()) {
+                            List<MangaBlock> fastMisses = mlKitTranslator.translateBlocks(misses, targetLang);
+                            if (gen == captureGen.get() && fastMisses.size() == misses.size()) {
+                                List<MangaBlock> previewBlocks = new ArrayList<>(totalOcr);
+                                for (MangaBlock m : merged) if (m != null) previewBlocks.add(m);
+                                for (MangaBlock fb : fastMisses) if (fb != null) previewBlocks.add(fb);
                                 long fastMs = System.currentTimeMillis() - startMs;
-                                final VisionClient.Result previewRes = new VisionClient.Result(fastBlocks, fastMs, 0, "mlkit-preview");
-                                final String previewMeta = "⚡ Instant " + fastMs + "ms • refining...";
+                                final VisionClient.Result previewRes = new VisionClient.Result(previewBlocks, fastMs, 0, "mlkit-preview");
+                                final String previewMeta = "⚡ Instant " + fastMs + "ms"
+                                        + (cacheHits > 0 ? " (" + cacheHits + " cached)" : "")
+                                        + " • refining...";
                                 mainHandler.post(() -> {
                                     if (gen == captureGen.get()) {
                                         showOverlayPreview(previewRes, previewMeta);
@@ -1100,22 +1137,56 @@ public final class OverlayService extends Service {
                     LocalLlmTranslator.TranslationResult llmRes;
                     try {
                         llmRes = localLlmTranslator.translateBlocks(
-                                coloredOcr, modelId, backendPref, targetLang, mlKitTranslator,
+                                misses, modelId, backendPref, targetLang, mlKitTranslator,
                                 status -> mainHandler.post(() ->
                                         Toast.makeText(OverlayService.this, status, Toast.LENGTH_SHORT).show())
                         );
                     } finally {
                         offlineLlmBusy = false;
                     }
+                    List<MangaBlock> finalBlocks = new ArrayList<>(totalOcr);
+                    if (llmRes.blocks.size() == missIndices.size()) {
+                        for (int k = 0; k < missIndices.size(); k++) {
+                            MangaBlock tb = llmRes.blocks.get(k);
+                            merged[missIndices.get(k)] = tb;
+                            if (tb != null) textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                        }
+                        for (MangaBlock m : merged) if (m != null) finalBlocks.add(m);
+                    } else {
+                        for (MangaBlock m : merged) if (m != null) finalBlocks.add(m);
+                        for (MangaBlock tb : llmRes.blocks) {
+                            if (tb != null) {
+                                textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                                finalBlocks.add(tb);
+                            }
+                        }
+                    }
                     long elapsed = System.currentTimeMillis() - startMs;
-                    res = new VisionClient.Result(llmRes.blocks, elapsed, 0, modelId);
-                    engineLabel = llmRes.label;
+                    res = new VisionClient.Result(finalBlocks, elapsed, 0, modelId);
+                    engineLabel = llmRes.label + (cacheHits > 0 ? " • " + cacheHits + " cached" : "");
                 } else {
                     localLlmTranslator.unload();
-                    List<MangaBlock> translated = mlKitTranslator.translateBlocks(coloredOcr, targetLang);
+                    List<MangaBlock> translatedMisses = mlKitTranslator.translateBlocks(misses, targetLang);
+                    List<MangaBlock> finalBlocks = new ArrayList<>(totalOcr);
+                    if (translatedMisses.size() == missIndices.size()) {
+                        for (int k = 0; k < missIndices.size(); k++) {
+                            MangaBlock tb = translatedMisses.get(k);
+                            merged[missIndices.get(k)] = tb;
+                            if (tb != null) textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                        }
+                        for (MangaBlock m : merged) if (m != null) finalBlocks.add(m);
+                    } else {
+                        for (MangaBlock m : merged) if (m != null) finalBlocks.add(m);
+                        for (MangaBlock tb : translatedMisses) {
+                            if (tb != null) {
+                                textCache.put(textScopeKey, tb.lang, tb.orig, tb.text);
+                                finalBlocks.add(tb);
+                            }
+                        }
+                    }
                     long elapsed = System.currentTimeMillis() - startMs;
-                    res = new VisionClient.Result(translated, elapsed, 0, "mlkit-fast");
-                    engineLabel = "Offline ML Kit";
+                    res = new VisionClient.Result(finalBlocks, elapsed, 0, "mlkit-fast");
+                    engineLabel = "Offline ML Kit" + (cacheHits > 0 ? " • " + cacheHits + " cached" : "");
                 }
             } else {
                 localLlmTranslator.unload();
@@ -1387,6 +1458,7 @@ public final class OverlayService extends Service {
             localLlmTranslator.shutdown();
             localLlmTranslator = null;
         }
+        textCache.clear();
         super.onDestroy();
     }
 

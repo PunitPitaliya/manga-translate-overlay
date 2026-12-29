@@ -67,23 +67,74 @@ public final class StylePreviewView extends View {
             case BubbleStyle.STYLE_BOLD_ITALIC: tfStyle = Typeface.BOLD_ITALIC; break;
             default: tfStyle = Typeface.NORMAL; break;
         }
-        Typeface base;
         switch (style.fontFamily) {
             case BubbleStyle.FONT_SERIF:
-                base = Typeface.SERIF;
-                break;
+                return Typeface.create(Typeface.SERIF, tfStyle);
             case BubbleStyle.FONT_CONDENSED:
-                base = Typeface.create("sans-serif-condensed", tfStyle);
-                return base;
+                return Typeface.create("sans-serif-condensed", tfStyle);
             case BubbleStyle.FONT_MONO:
-                base = Typeface.MONOSPACE;
-                break;
+                return Typeface.create(Typeface.MONOSPACE, tfStyle);
+            case BubbleStyle.FONT_MEDIUM:
+                return Typeface.create("sans-serif-medium", tfStyle);
+            case BubbleStyle.FONT_CASUAL:
+                return Typeface.create("casual", tfStyle);
+            case BubbleStyle.FONT_CURSIVE:
+                return Typeface.create("cursive", tfStyle);
+            case BubbleStyle.FONT_LIGHT:
+                return Typeface.create("sans-serif-light", tfStyle);
             case BubbleStyle.FONT_SANS:
             default:
-                base = Typeface.SANS_SERIF;
-                break;
+                return Typeface.create(Typeface.SANS_SERIF, tfStyle);
         }
-        return Typeface.create(base, tfStyle);
+    }
+
+    public static Layout.Alignment resolveAlignment(BubbleStyle style) {
+        switch (style.textAlign) {
+            case BubbleStyle.ALIGN_LEFT: return Layout.Alignment.ALIGN_NORMAL;
+            case BubbleStyle.ALIGN_RIGHT: return Layout.Alignment.ALIGN_OPPOSITE;
+            case BubbleStyle.ALIGN_CENTER:
+            default: return Layout.Alignment.ALIGN_CENTER;
+        }
+    }
+
+    /** Shared outline + fill StaticLayout renderer so preview and live overlay match pixel-for-pixel. */
+    public static void drawFormattedLayout(
+            Canvas canvas,
+            StaticLayout layout,
+            float x,
+            float y,
+            int fillColor,
+            boolean outline,
+            float strokeWidthPx
+    ) {
+        TextPaint p = layout.getPaint();
+        int prevColor = p.getColor();
+        Paint.Style prevStyle = p.getStyle();
+        float prevStroke = p.getStrokeWidth();
+        Paint.Join prevJoin = p.getStrokeJoin();
+        Paint.Cap prevCap = p.getStrokeCap();
+
+        canvas.save();
+        canvas.translate(x, y);
+        if (outline) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(strokeWidthPx);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setColor(BubbleStyle.contrastingOutlineColor(fillColor));
+            layout.draw(canvas);
+        }
+        p.setStyle(Paint.Style.FILL);
+        p.setStrokeWidth(prevStroke);
+        p.setColor(fillColor);
+        layout.draw(canvas);
+        canvas.restore();
+
+        p.setColor(prevColor);
+        p.setStyle(prevStyle);
+        p.setStrokeWidth(prevStroke);
+        p.setStrokeJoin(prevJoin);
+        p.setStrokeCap(prevCap);
     }
 
     @Override
@@ -117,7 +168,7 @@ public final class StylePreviewView extends View {
         float leftW = Math.max(dp(72), w * 0.30f);
         float leftH = dp(46);
         float rightW = Math.max(dp(120), w * 0.50f);
-        float rightH = dp(62);
+        float rightH = dp(64);
         float medianOrigSp = (BubbleStyle.estimateOriginalSp(shortOrig, leftW / density, leftH / density)
                 + BubbleStyle.estimateOriginalSp(longOrig, rightW / density, rightH / density)) * 0.5f;
 
@@ -154,17 +205,23 @@ public final class StylePreviewView extends View {
         RectF box = new RectF(l, t, r, b);
 
         float rad = dp(style.cornerRadiusDp(shape, box.width() / density, box.height() / density));
+        int fillInk;
         if (darkBubbles) {
             bubblePaint.setColor(0xFF151822);
             strokePaint.setColor(0x99FB542B);
-            textPaint.setColor(0xFFF6F7FB);
+            fillInk = 0xFFF6F7FB;
         } else {
             bubblePaint.setColor(0xFFFFFFFF);
             strokePaint.setColor(0x33181A24);
-            textPaint.setColor(0xFF111319);
+            fillInk = 0xFF111319;
         }
+        textPaint.setColor(fillInk);
         canvas.drawRoundRect(box, rad, rad, bubblePaint);
         canvas.drawRoundRect(box, rad, rad, strokePaint);
+
+        String displayText = style.applyTextFormat(translated, false);
+        Layout.Alignment align = resolveAlignment(style);
+        float spacingMult = style.lineSpacingMultiplier();
 
         textPaint.setTypeface(resolveTypeface(style));
         float pad = dp(5f);
@@ -180,9 +237,9 @@ public final class StylePreviewView extends View {
             float mid = (lo + hi) * 0.5f;
             textPaint.setTextSize(mid);
             StaticLayout cand = StaticLayout.Builder
-                    .obtain(translated, 0, translated.length(), textPaint, innerW)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setLineSpacing(0f, 1.04f)
+                    .obtain(displayText, 0, displayText.length(), textPaint, innerW)
+                    .setAlignment(align)
+                    .setLineSpacing(0f, spacingMult)
                     .setIncludePad(false)
                     .build();
             if (cand.getHeight() <= innerH) {
@@ -195,16 +252,14 @@ public final class StylePreviewView extends View {
         if (best == null) {
             textPaint.setTextSize(sp(Math.min(minSp, maxSp)));
             best = StaticLayout.Builder
-                    .obtain(translated, 0, translated.length(), textPaint, innerW)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setLineSpacing(0f, 1.02f)
+                    .obtain(displayText, 0, displayText.length(), textPaint, innerW)
+                    .setAlignment(align)
+                    .setLineSpacing(0f, Math.min(spacingMult, 1.04f))
                     .setIncludePad(false)
                     .build();
         }
         float ty = box.top + (box.height() - best.getHeight()) * 0.5f;
-        canvas.save();
-        canvas.translate(box.left + pad, ty);
-        best.draw(canvas);
-        canvas.restore();
+        float outlinePx = Math.max(dp(1.6f), Math.min(dp(3.4f), best.getPaint().getTextSize() * 0.16f));
+        drawFormattedLayout(canvas, best, box.left + pad, ty, fillInk, style.textOutline, outlinePx);
     }
 }

@@ -208,6 +208,10 @@ public final class AppPrefs {
     public static final String KEY_TEXT_STYLE = "text_style";
     public static final String KEY_CORNER_STYLE = "corner_style";
     public static final String KEY_MATCH_ORIG_SIZE = "match_orig_size";
+    public static final String KEY_ALL_CAPS = "all_caps";
+    public static final String KEY_TEXT_OUTLINE = "text_outline";
+    public static final String KEY_TEXT_ALIGN = "text_align";
+    public static final String KEY_LINE_SPACING = "line_spacing";
 
     public boolean isDarkBubbles() { return prefs.getBoolean(KEY_DARK_BUBBLES, false); }
     public boolean isNightMode() { return prefs.getBoolean(KEY_NIGHT_MODE, true); }
@@ -220,7 +224,11 @@ public final class AppPrefs {
                 prefs.getInt(KEY_FONT_FAMILY, BubbleStyle.FONT_SANS),
                 prefs.getInt(KEY_TEXT_STYLE, BubbleStyle.STYLE_BOLD),
                 prefs.getInt(KEY_CORNER_STYLE, BubbleStyle.CORNER_AUTO),
-                prefs.getBoolean(KEY_MATCH_ORIG_SIZE, true)
+                prefs.getBoolean(KEY_MATCH_ORIG_SIZE, true),
+                prefs.getBoolean(KEY_ALL_CAPS, false),
+                prefs.getBoolean(KEY_TEXT_OUTLINE, false),
+                prefs.getInt(KEY_TEXT_ALIGN, BubbleStyle.ALIGN_CENTER),
+                prefs.getInt(KEY_LINE_SPACING, BubbleStyle.SPACING_NORMAL)
         );
     }
     public long getSettleDelayMs() {
@@ -345,6 +353,10 @@ public final class AppPrefs {
                 .putInt(KEY_TEXT_STYLE, s.textStyle)
                 .putInt(KEY_CORNER_STYLE, s.cornerStyle)
                 .putBoolean(KEY_MATCH_ORIG_SIZE, s.matchOrigSize)
+                .putBoolean(KEY_ALL_CAPS, s.allCaps)
+                .putBoolean(KEY_TEXT_OUTLINE, s.textOutline)
+                .putInt(KEY_TEXT_ALIGN, s.textAlign)
+                .putInt(KEY_LINE_SPACING, s.lineSpacingMode)
                 .apply();
     }
 
